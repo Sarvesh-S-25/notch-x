@@ -3,9 +3,23 @@
 A small native notch for Windows, written in Rust. Rest the mouse at the top centre of the screen
 for 1.5 seconds and it comes down over whatever app is in front.
 
-## Use it
+## Install
 
-Run `notch.exe`. Keep `notch-voice.exe` in the same folder if you want speech to text. Turn on **Start with Windows** in its settings if you want it there every day.
+1. Download **Notch-Setup.exe** from the [latest release](https://github.com/Sarvesh-S-25/notch-x/releases/latest).
+2. Open it and press **Install**. It takes a second or two and needs no administrator.
+
+The installer isn't signed, because a certificate costs money every year. Windows may therefore say "Windows
+protected your PC": press **More info**, then **Run anyway**. `SHA256.txt` in the release has the fingerprint, if
+you want to compare: `Get-FileHash Notch-Setup.exe`.
+
+Needs Windows 10 version 1809 or newer, 64-bit. To update, open a newer installer; settings and notes stay. To
+remove it: Windows Settings, Apps, Notch, Uninstall. That also takes its hooks out of your AI agents' settings
+and deletes the speech model. Notes and settings stay unless you say otherwise.
+
+`Notch-portable.zip` is the same without an installer: unpack it anywhere and run `Notch.exe`. For scripts there
+is `Notch-Setup.exe --quiet`, with `--no-autostart`, `--no-desktop` and `--no-open`.
+
+## Use it
 
 | Page | What it does |
 | --- | --- |
@@ -116,9 +130,11 @@ and quick questions, which go to Anthropic or OpenAI through their own programs.
 
 ## Build
 
-    cargo build --release                # target\release\notch.exe
-    cd voice && cargo build --release    # voice\target\release\notch-voice.exe
-    cargo test                           # in both folders
+    powershell -ExecutionPolicy Bypass -File build.ps1    # everything, into dist\
+    cargo test                                            # here and in voice\
+
+There are three programs: the notch (here), speech to text (`voice`) and the installer (`setup`), which packs the
+other two and is built last. You need Rust and the Visual Studio build tools for C++.
 
 `--features dev` adds test hooks (a simulated mouse, frame timings). Leave it out of real builds.
 

@@ -604,6 +604,23 @@ pub fn link(agent: &str) -> Link {
     Link::On
 }
 
+/// `--unhook`: this program is about to be removed, so no agent may go on starting it. Hooks of a
+/// notch that lies somewhere else stay.
+pub fn leave() {
+    for a in ["claude", "codex", "gemini", "antigravity"] {
+        let t = std::fs::read_to_string(file(a)).unwrap_or_default();
+        if Json::parse(&t).is_some_and(|d| starts(&d, a, &exe())) {
+            let _ = connect(a, false);
+        }
+    }
+}
+
+fn starts(d: &Json, agent: &str, exe: &str) -> bool {
+    let Some(Json::Obj(h)) = d.get(if agent == "antigravity" { "notch" } else { "hooks" }) else { return false };
+    let exe = exe.to_lowercase();
+    h.iter().flat_map(|e| e.1.list()).flat_map(|g| g.get("hooks").map_or(std::slice::from_ref(g), |h| h.list())).any(|h| ours(h) && h.text("command").is_some_and(|c| c.to_lowercase().contains(&exe)))
+}
+
 /// Adds our hooks to an agent's settings or takes them out again. Everything else in the file
 /// stays as it is, and the first change leaves a copy of the original beside it.
 pub fn connect(agent: &str, on: bool) -> std::result::Result<(), String> {
@@ -633,6 +650,14 @@ pub fn connect(agent: &str, on: bool) -> std::result::Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_its_own_hooks_go() {
+        for a in ["claude", "codex", "gemini", "antigravity"] {
+            let d = edited(Json::Obj(vec![]), a, Some("C:\\A b\\Notch.exe")).unwrap();
+            assert!(starts(&d, a, "c:\\a b\\notch.exe") && !starts(&d, a, "C:\\Other\\Notch.exe") && !starts(&Json::Obj(vec![]), a, "x"), "{a}");
+        }
+    }
 
     fn news(agent: &str, s: &str) -> Option<(State, String, String)> {
         read(agent, &Json::parse(s).unwrap()).map(|n| (n.state, n.text, n.project))

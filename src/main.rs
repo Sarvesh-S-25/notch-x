@@ -72,6 +72,7 @@ fn main() {
             "--hook" => agents::hook(arg(1), arg(2)),
             "--late" => agents::late(arg(1), arg(2)),
             "--agent" => agents::tell(&args[1..]),
+            "--unhook" => agents::leave(),
             "--sizes" => disk::run(arg(1), arg(2)),
             #[cfg(feature = "dev")]
             "--count" => disk::time(arg(1), arg(2).parse().unwrap_or(8)),

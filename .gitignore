@@ -1,1 +1,4 @@
 target/
+dist/
+# Built programs belong in the releases.
+/*.exe
