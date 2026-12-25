@@ -1,0 +1,136 @@
+# Notch
+
+A small native notch for Windows, written in Rust. Rest the mouse at the top centre of the screen
+for 1.5 seconds and it comes down over whatever app is in front.
+
+## Use it
+
+Run `notch.exe`. Keep `notch-voice.exe` in the same folder if you want speech to text. Turn on **Start with Windows** in its settings if you want it there every day.
+
+| Page | What it does |
+| --- | --- |
+| Home | Now playing with cover, seek, shuffle, repeat and synced lyrics. Volume, brightness, calendar, weather |
+| Shelf | Drop files in, drag them out, convert them. Stays after a restart |
+| Tools | Screenshot, full screen, copy text from the screen, pick a colour, draw, keep awake, dark mode, microphone, lock, record |
+| Clipboard | Text, links, files and pictures you copied. Pin what you need |
+| Timer | Timer, pomodoro, stopwatch |
+| Notes | A note that saves itself, and tasks |
+| System | Processor, memory, network, disk. Task manager: apps grouped with all their processes, pick some and close or end them. Volume per app. Click the disk to see what fills it |
+| Agents | What Claude Code, Codex, Gemini and Antigravity are doing, and which one is waiting for you. Allow or deny what Claude Code and Codex ask for |
+| Speak | The microphone in the top bar. What you say is written down and copied |
+| Search | Apps, files, folders, words inside documents, sums, units, currency, timers, web, and quick questions to Claude or Codex |
+| Settings | Hover time, live wallpaper, accent, what may pop up |
+
+| Shortcut | |
+| --- | --- |
+| Alt+Space | Search |
+| Ctrl+Alt+N | Open the notch |
+| Ctrl+Alt+S / T / C / D | Screenshot / copy text / colour / draw |
+| Ctrl+Alt+V / F | Clipboard / shelf |
+| Ctrl+Alt+M | Start and stop speech to text, from any app |
+
+Right-click any text in the notch to copy it.
+
+Weather: type `weather london` in search once.
+
+## Convert
+
+Pictures, PDF, ICO and ZIP work on their own. Video and sound use `ffmpeg` if it is installed
+(`winget install ffmpeg`), otherwise Windows' own encoder with fewer formats. WebP and screen
+recording need `ffmpeg`. Documents, sheets and slides use Microsoft Office.
+
+## AI agents
+
+On the Agents page, press **Connect** next to an agent. That adds a hook to its own settings file, next to
+any hooks you already have, and keeps a copy of the file as it was. Press again to take it out.
+From then on the notch comes down when an agent finishes, asks something, needs permission or stops with
+an error. Click it to jump to that window. Nothing pops up for a window you are already looking at.
+
+- **Codex** asks once whether it may run new hooks: type `/hooks` in Codex and allow it.
+- **Antigravity** has no hook for permission prompts, so those can't be announced.
+- **Gemini CLI**: Google no longer lets personal accounts sign in. The hook follows Google's documentation
+  but could not be tried.
+- **Anything else** can report by itself: `notch.exe --agent NAME STATE TEXT`, where STATE is
+  `working`, `asks`, `finished`, `failed` or `gone`.
+
+**Allow and Deny.** When Claude Code or Codex asks for permission, the whole command is shown with two
+buttons. The answer counts once, for that command only. Its own window asks as well; whoever answers first
+decides. There are no buttons when a command is too long to be shown in full, contains invisible
+characters, or when several files are patched at once: then it is only asked in the agent's window. After
+45 seconds, or when the notch isn't running, the agent goes on asking by itself. A connection made with an
+older version shows **Update** on the Agents page; one click brings the buttons.
+
+## Quick questions
+
+Search, **Ask AI**: a short answer inside the notch, from the Claude Code or Codex you are signed in to. It
+may search the web but can't read files or run anything. Questions count towards that plan's limits.
+
+## Speech to text
+
+Press the microphone or Ctrl+Alt+M, speak, and press again. The text is on the clipboard, and can be
+copied, added to the notes or continued. It understands about 100 languages and works without the internet:
+nothing you say leaves the PC. The first time it downloads the speech model (264 MB, checked against its
+fingerprint). While you dictate, `notch-voice.exe` needs up to about 650 MB of memory; it ends when you stop.
+It needs a processor with AVX2, which is any PC since about 2013.
+
+## Disk
+
+Click the disk on the System page. The biggest folders and files come first; click a folder to go in. Things in
+your own folders can be moved to the Recycle Bin with two clicks. Nothing of Windows, of programs, or in
+OneDrive has that button.
+
+If [Atlas](https://atlasnative.com), the Rust file manager, is installed, folders open there instead of in Explorer.
+Search for "open folders" to switch that. Atlas is a separate program and no part of this one.
+
+## Files and documents
+
+Search has a row of buttons: **Files** and **Folders** look for names on all drives, **Documents** looks
+inside Word, PowerPoint, Excel, PDF and text files. Add a kind to narrow it down: `invoice pdf`. It uses
+Windows' own index where there is one and reads your folders directly where there isn't.
+
+The text itself comes from the filters Windows and Office bring along. They miss the cells of spreadsheets
+that some export tools write in their own way, and scanned PDFs without text. Their names are found anyway.
+
+## Live wallpaper
+
+Settings, **Moving wallpaper**: a video, a GIF or several pictures. It loops behind the desktop icons, and pauses
+while something covers it, while the PC is locked and on battery saver. Windows decodes it on the graphics
+chip. Large or sideways videos are converted once. Only formats Windows can't read need `ffmpeg`.
+
+## Memory
+
+The notch draws in software instead of through the GPU, because a graphics device alone costs
+30 to 60 MB. Everything heavy (screenshots, text recognition, conversion, thumbnails) runs as a
+second, short-lived `notch.exe` that ends when the job is done. So does counting the disk, searching the
+drives and listening to the microphone. The live wallpaper is a separate process as
+well, and only exists while a wallpaper is on.
+
+## Privacy
+
+Clipboard history stays in memory; only pinned items are written to disk. Copies that password
+managers mark as private are skipped. The only network requests are lyrics (lrclib.net, after you
+press the lyrics button), currency (frankfurter.dev, when you ask for a conversion), weather
+(open-meteo.com, after you set a city), the speech model (huggingface.co, once, when you press Download)
+and quick questions, which go to Anthropic or OpenAI through their own programs. Settings and files live in
+`%LOCALAPPDATA%\Notch`.
+
+## Build
+
+    cargo build --release                # target\release\notch.exe
+    cd voice && cargo build --release    # voice\target\release\notch-voice.exe
+    cargo test                           # in both folders
+
+`--features dev` adds test hooks (a simulated mouse, frame timings). Leave it out of real builds.
+
+## Credits
+
+Written from scratch, with two Apple Music findings taken from MIT-licensed projects:
+[PixelPerch](https://github.com/Rover1218/PixelPerch) (artist and album arrive in one field) and
+[xiaotang-daozai](https://github.com/Renly1994/xiaotang-daozai) (seeking through the app's own
+slider). Ideas also came from Fenn, venu, dynamic-island-windows, DynamicWinNotch, boring.notch
+and Atoll. No code was copied from the GPL projects among them.
+
+Uses the `windows` crate (MIT or Apache-2.0) and `miniz_oxide` (MIT, Zlib or Apache-2.0). Speech to text uses
+[candle](https://github.com/huggingface/candle) (MIT or Apache-2.0) and OpenAI's Whisper "small" model in the packing of
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) (both MIT).
+MIT licence, see `LICENSE`.
