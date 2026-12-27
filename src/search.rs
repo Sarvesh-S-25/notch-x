@@ -51,7 +51,7 @@ fn hit(icon: char, title: impl Into<String>, sub: impl Into<String>, act: Act) -
     Hit { icon, title: title.into(), sub: sub.into(), act, pic: None, note: String::new() }
 }
 
-pub const COMMANDS: [(&str, &str, char, &str); 33] = [
+pub const COMMANDS: [(&str, &str, char, &str); 35] = [
     ("Find a document", "search files pdf word contents inside text", '\u{E721}', "docs"),
     ("Find a folder", "search directory", '\u{E8B7}', "folders"),
     ("Find a file", "search files name", '\u{E8A5}', "files"),
@@ -80,6 +80,8 @@ pub const COMMANDS: [(&str, &str, char, &str); 33] = [
     ("Open folders in Atlas or in Explorer", "file manager default switch", '\u{EC50}', "atlas-switch"),
     ("Notch settings", "options preferences", '\u{E713}', "page settings"),
     ("Apple Music", "play music songs", '\u{EC4F}', "apple"),
+    ("Send from your phone", "iphone android airdrop files photos text receive transfer localsend qr", '\u{E8EA}', "page phone"),
+    ("Look for updates", "new version upgrade update notch", '\u{E895}', "update"),
     ("Phone Link", "android iphone phone", '\u{E8EA}', "phone"),
     ("Play or pause", "music resume", '\u{E768}', "toggle"),
     ("Next song", "skip music", '\u{E893}', "next"),

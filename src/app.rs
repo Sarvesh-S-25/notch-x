@@ -78,6 +78,7 @@ pub enum Page {
     Search,
     Disk,
     Voice,
+    Phone,
 }
 
 pub const TABS: [(Page, char, &str); 8] = [
@@ -151,6 +152,13 @@ pub enum Id {
     Allow,
     Deny,
     Mic,
+    PhoneOn,
+    PhoneOff,
+    PhoneForget,
+    PhoneYes,
+    PhoneNo,
+    PhoneAlways,
+    PhoneOpen,
     VoiceGet,
     VoiceCopy,
     VoiceNote,
@@ -168,6 +176,8 @@ pub enum Id {
     ChatStop,
     WallPick,
     WallOff,
+    Updates,
+    UpdateNow,
     Theme(u8),
     Mix(usize),
     Hit(usize),
@@ -190,6 +200,11 @@ pub enum Toast {
     Say(char, String, u32),
     Agent(News),
     Answer(String),
+    /// A phone asks whether it may send.
+    Phone(crate::phone::Ask),
+    /// Files from a phone: from whom, and which.
+    Got(String, Vec<String>),
+    Link(String, String),
 }
 
 /// A damped spring, advanced in small fixed steps so it looks the same at any frame rate.
@@ -364,6 +379,8 @@ pub struct App {
     /// Where something was just copied.
     pub flash: Option<((f32, f32), Instant)>,
     pub voice: crate::voice::Voice,
+    pub phone: crate::phone::Phone,
+    pub update: crate::update::Update,
     pub start: Instant,
     /// The visible part of a list while it is drawn: rows can't be clicked beyond it.
     pub view: Option<[f32; 4]>,
@@ -464,9 +481,10 @@ impl App {
             Page::Notes => 296.0,
             Page::System => if self.mixer.is_empty() { 344.0 } else { 402.0 },
             Page::Agents => 134.0 + self.agents.len().clamp(1, 4) as f32 * 52.0,
-            Page::Settings => 380.0,
+            Page::Settings => 427.0,
             Page::Disk => 392.0,
             Page::Voice => 268.0,
+            Page::Phone => 244.0,
             Page::Search => LIST + if self.look == Look::Ask { self.chat_height() } else if self.hits.is_empty() { 34.0 } else { self.hits.len().min(6) as f32 * ROW + 6.0 },
         }
     }
@@ -475,6 +493,8 @@ impl App {
         match self.toast.as_ref().map(|t| &t.0) {
             Some(Toast::Track) => 330.0,
             Some(Toast::Shot(_)) => 300.0,
+            Some(Toast::Got(..) | Toast::Link(..)) => 380.0,
+            Some(Toast::Phone(_)) => ASK_WIDTH,
             Some(Toast::Agent(n)) if n.reply != 0 => ASK_WIDTH,
             Some(Toast::Agent(_) | Toast::Answer(_)) => 420.0,
             Some(Toast::Volume) => 240.0,
@@ -484,6 +504,7 @@ impl App {
             }
             None if self.recording.is_some() => 170.0,
             None if self.voice.busy() => 440.0,
+            None if self.phone.load.is_some() => 300.0,
             None if self.timer.end.is_some() => 136.0,
             None if self.media.as_ref().is_some_and(|m| m.playing) => 240.0,
             None => 150.0,
@@ -495,9 +516,16 @@ impl App {
         self.text.lines(&n.text, crate::text::st(12.5, crate::text::REG).wrap(ASK_WIDTH - 80.0, 90_000.0), self.scale)
     }
 
+    /// What the phone wants to send, line by line.
+    pub fn phone_asks(&self, q: &crate::phone::Ask) -> Vec<String> {
+        self.text.lines(&q.what, crate::text::st(12.5, crate::text::REG).wrap(ASK_WIDTH - 80.0, 90_000.0), self.scale)
+    }
+
     fn pill_height(&self) -> f32 {
         match self.toast.as_ref().map(|t| &t.0) {
-            Some(Toast::Shot(_)) => 62.0,
+            Some(Toast::Shot(_) | Toast::Got(..)) => 62.0,
+            Some(Toast::Link(..)) => 54.0,
+            Some(Toast::Phone(q)) => 78.0 + self.phone_asks(q).len() as f32 * 17.0,
             Some(Toast::Agent(n)) if n.reply != 0 => 78.0 + self.asked(n).len() as f32 * 17.0,
             Some(Toast::Track | Toast::Alarm(_) | Toast::Agent(_) | Toast::Answer(_)) => 54.0,
             None if self.voice.busy() && self.recording.is_none() => 42.0,
@@ -528,6 +556,7 @@ impl App {
         match self.set.pill {
             // Stopping a recording must always be possible.
             _ if self.recording.is_some() || self.voice.busy() => Mode::Pill,
+            1 | 2 if self.phone.load.is_some() && !self.quiet() => Mode::Pill,
             1 if busy && !self.quiet() => Mode::Pill,
             2 if !self.quiet() => Mode::Pill,
             _ => Mode::Hidden,
@@ -589,7 +618,7 @@ impl App {
             if !std::mem::take(&mut self.warm) || self.page != p {
                 self.begin(p);
             }
-            if self.toast.as_ref().is_some_and(|t| !matches!(t.0, Toast::Alarm(_))) {
+            if self.toast.as_ref().is_some_and(|t| !matches!(t.0, Toast::Alarm(_) | Toast::Phone(_))) {
                 self.toast = None;
             }
             self.set_mode(Mode::Open);
@@ -710,6 +739,7 @@ impl App {
                 self.mic = crate::audio::mic(false);
                 self.voice_lines();
             }
+            Page::Phone => self.phone.look(),
             Page::Disk => {
                 let c = std::env::var("SystemDrive").unwrap_or("C:".into());
                 self.disk.look(&(c + "\\"));
@@ -781,6 +811,10 @@ impl App {
         if self.toast.as_ref().is_some_and(|x| matches!(x.0, Toast::Alarm(_))) && !matches!(t, Toast::Alarm(_)) {
             return;
         }
+        // Nor is a question that is still open.
+        if self.asked_by_phone() && !matches!(t, Toast::Phone(_) | Toast::Alarm(_)) {
+            return;
+        }
         self.toast = Some((t, Instant::now()));
         if self.mode != Mode::Open {
             self.set_mode(Mode::Pill);
@@ -794,6 +828,9 @@ impl App {
             Toast::Answer(_) => 9000,
             Toast::Track => 3200,
             Toast::Shot(_) => 5000,
+            Toast::Got(..) | Toast::Link(..) => 9000,
+            // The phone itself says when it is over.
+            Toast::Phone(_) => crate::phone::PATIENCE * 1000 + 2000,
             Toast::Alarm(_) => 30_000,
             Toast::Say(..) => 2600,
             // Somebody is waiting for an answer, so it stays a while.
@@ -811,6 +848,17 @@ impl App {
     fn poll(&mut self) {
         if self.voice.lost() {
             self.show_toast(Toast::Say('\u{E720}', "Speech to text stopped by itself".into(), 0xffff9f0a));
+            self.touch();
+        }
+        if self.set.update && self.update.due() {
+            self.update.look();
+        }
+        if self.set.update && self.mode == Mode::Hidden && self.nothing_to_lose() && self.update.may_run() {
+            self.update.run();
+        }
+        if self.phone.lost() {
+            let m = if self.mode == Mode::Open { Mode::Open } else { self.rest() };
+            self.set_mode(m);
             self.touch();
         }
         let Some((p, down)) = cursor() else { return };
@@ -859,12 +907,14 @@ impl App {
                 }
             }
             Mode::Pill => {
-                let grab = matches!(self.toast, Some((Toast::Shot(_), _))) && down;
+                let grab = matches!(self.toast, Some((Toast::Shot(_) | Toast::Got(..), _))) && down;
                 if self.inside(0.0) && !grab {
                     let t = *self.dwell.get_or_insert(now);
                     // A picture to drag stays put longer before the panel takes over.
                     let need = match self.toast {
-                        Some((Toast::Shot(_), _)) => 1500,
+                        Some((Toast::Shot(_) | Toast::Got(..), _)) => 1500,
+                        Some((Toast::Phone(_), _)) => u128::MAX,
+                        Some((Toast::Link(..), _)) => 2500,
                         _ if down => 200,
                         // A question is there to be read and answered; news to be clicked on.
                         Some((Toast::Agent(ref n), _)) if n.reply != 0 => u128::MAX,
@@ -874,7 +924,8 @@ impl App {
                     if t.elapsed().as_millis() > need && self.press.is_none() && !(down && moving_window()) {
                         self.dwell = None;
                         let p = match &self.toast {
-                            Some((Toast::Shot(_), _)) => Page::Shelf,
+                            Some((Toast::Shot(_) | Toast::Got(..), _)) => Page::Shelf,
+                            None if self.phone.load.is_some() && !self.voice.busy() => Page::Phone,
                             Some((Toast::Alarm(_), _)) => Page::Timer,
                             _ if down => Page::Shelf,
                             Some((Toast::Agent(_), _)) => Page::Agents,
@@ -922,6 +973,11 @@ impl App {
         self.pace();
     }
 
+    /// Nothing is going on that a restart would cut short.
+    fn nothing_to_lose(&self) -> bool {
+        self.toast.is_none() && self.recording.is_none() && self.timer.end.is_none() && self.timer.since.is_none() && !self.awake && !self.voice.busy() && !matches!(self.voice.state, crate::voice::State::Load(_)) && self.phone.load.is_none() && self.converting.is_none() && !self.chat.busy && !self.agents.iter().any(|s| s.fresh() && matches!(s.news.state, State::Work | State::Ask)) && !sys::fullscreen()
+    }
+
     fn home_page(&self) -> Page {
         if self.voice.busy() {
             return Page::Voice;
@@ -943,7 +999,7 @@ impl App {
         if self.dib.as_ref().is_none_or(|d| d.w != w || d.cap < h) {
             // Room for the tallest page at once. Rows cost nothing until they are drawn on.
             self.dib = None;
-            self.dib = Dib::new(w, h.max((470.0 * self.scale) as i32)).ok();
+            self.dib = Dib::new(w, h.max((484.0 * self.scale) as i32)).ok();
             self.dib.as_mut()?.h = 0;
         }
         let d = self.dib.as_mut()?;
@@ -1234,7 +1290,7 @@ impl App {
             // Things that show less than there is.
             (_, Mode::Pill) => match &self.toast {
                 Some((Toast::Agent(n), _)) => Some(n.text.clone()),
-                Some((Toast::Answer(s) | Toast::Alarm(s) | Toast::Say(_, s, _), _)) => Some(s.clone()),
+                Some((Toast::Answer(s) | Toast::Alarm(s) | Toast::Say(_, s, _) | Toast::Link(_, s), _)) => Some(s.clone()),
                 None if self.voice.busy() => Some(self.voice.all()),
                 _ => None,
             },
@@ -1589,6 +1645,10 @@ impl App {
                 }
                 self.close();
             }
+            "update" => {
+                self.go_open(Page::Settings);
+                self.update.look();
+            }
             "atlas-switch" => {
                 self.set.atlas = !self.set.atlas;
                 self.set.save();
@@ -1685,6 +1745,7 @@ impl App {
                     "system" => Page::System,
                     "disk" => Page::Disk,
                     "voice" => Page::Voice,
+                    "phone" => Page::Phone,
                     "agents" => Page::Agents,
                     "settings" => Page::Settings,
                     "search" => return self.run("search"),
@@ -1801,9 +1862,102 @@ impl App {
             if buttons || self.mode != Mode::Open || self.page != Page::Agents {
                 self.show_toast(Toast::Agent(n));
             }
-            return buttons;
+            // Somebody else's question is on show: the agent asks in its own window then.
+            return buttons && matches!(self.toast, Some((Toast::Agent(_), _)));
         }
         false
+    }
+
+    pub fn asked_by_phone(&self) -> bool {
+        matches!(&self.toast, Some((Toast::Phone(q), _)) if q.open())
+    }
+
+    /// True if the question is on show.
+    fn phone_news(&mut self, s: &str) -> bool {
+        use crate::phone::News;
+        match self.phone.told(s) {
+            News::Nothing => {
+                let m = if self.mode == Mode::Open { Mode::Open } else { self.rest() };
+                self.set_mode(m);
+            }
+            News::Ask(q) => {
+                // One question at a time. The phone asks again in a moment.
+                if self.asked_by_phone() || matches!(&self.toast, Some((Toast::Alarm(_), _))) || matches!(&self.toast, Some((Toast::Agent(n), _)) if agents::waiting(n)) {
+                    return false;
+                }
+                if self.set.sounds {
+                    util::helper(&["--sound", "Notification.IM"]);
+                }
+                if self.mode == Mode::Open && self.page != Page::Phone && !self.busy_here() {
+                    self.close();
+                }
+                self.show_toast(Toast::Phone(q));
+                if self.mode == Mode::Open && self.page != Page::Phone && self.pinned && self.focus.is_none() {
+                    self.go(Page::Phone);
+                }
+                return true;
+            }
+            News::Never => {
+                if matches!(self.toast, Some((Toast::Phone(_), _))) {
+                    self.toast = None;
+                }
+            }
+            News::Got(who, files) => {
+                self.phone.problem = None;
+                self.shelve(files.clone());
+                if self.set.sounds {
+                    util::helper(&["--sound", "Notification.Default"]);
+                }
+                self.show_toast(Toast::Got(who, files));
+            }
+            News::Text(who, t) => {
+                self.phone.problem = None;
+                util::copy_text(Some(self.hwnd), &t, false);
+                match crate::phone::link(&t) {
+                    Some(l) => self.show_toast(Toast::Link(who, l.into())),
+                    None => {
+                        let one: String = t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(46).collect();
+                        self.show_toast(Toast::Say('\u{E8EA}', format!("Copied from {who}: {one}"), 0xff30d158));
+                    }
+                }
+            }
+            News::Problem(s) => {
+                self.phone.load = None;
+                self.phone.problem = Some(s.clone());
+                self.show_toast(Toast::Say('\u{E7BA}', s, 0xffff9f0a));
+            }
+        }
+        self.touch();
+        false
+    }
+
+    /// The answer to a phone that asks.
+    pub fn phone_reply(&mut self, r: crate::phone::Reply) {
+        let Some((Toast::Phone(q), since)) = &self.toast else { return };
+        // It may have come down right under a finger that was about to click something else.
+        if since.elapsed().as_millis() < 600 {
+            return;
+        }
+        q.reply(r);
+        self.phone.known += (r == crate::phone::Reply::Always) as usize;
+        self.toast = None;
+        self.touch();
+    }
+
+    pub fn phone_switch(&mut self, on: bool) {
+        self.set.phone = on;
+        self.set.save();
+        if on {
+            // Windows' question belongs to another process; without this it would open behind everything.
+            unsafe {
+                let _ = AllowSetForegroundWindow(ASFW_ANY);
+            }
+            self.phone.start(true);
+        } else {
+            self.phone.stop();
+            self.phone.problem = None;
+        }
+        self.touch();
     }
 
     /// Typing, or pinned: not a moment to take the page away.
@@ -1969,6 +2123,8 @@ impl App {
             }
             Say::Binned => self.disk.gone(&s),
             Say::Voice => return self.voice_news(&s),
+            Say::Phone => return self.phone_news(&s),
+            Say::Update => self.update.told(&s),
             Say::Answer => {
                 if self.chat.told(&s) {
                     self.chat_lines();
@@ -2040,6 +2196,7 @@ impl App {
                     Id::Tile(i) => self.shelf.get(i).map(|f| if self.picked.contains(f) { self.chosen() } else { vec![f.clone()] }),
                     Id::Body => match &self.toast {
                         Some((Toast::Shot(p), _)) if self.mode == Mode::Pill => Some(vec![p.clone()]),
+                        Some((Toast::Got(_, v), _)) if self.mode == Mode::Pill => Some(v.clone()),
                         _ => None,
                     },
                     Id::Clip(i) => match self.clips.items.get(i).map(|c| &c.what) {
@@ -2370,7 +2527,7 @@ mod dev {
             // Everything the newer pages show, for checking against the outside.
             "more" => {
                 let g = |g: &sys::Group| format!("{}|{:.1}|{}|{}|{}|{}", g.name, g.cpu * 100.0, g.mem, g.pids.iter().map(|p| p.0.to_string()).collect::<Vec<_>>().join(","), g.window, g.locked);
-                let mut v = vec![format!("toast={:?}", a.toast.as_ref().map(|t| if let Toast::Agent(n) = &t.0 { format!("{} {}", agents::headline(n), n.text) } else { "other".into() })), format!("picked={:?} sure={} note={:?}", a.tasks, a.sure.is_some(), a.task_note.as_ref().map(|n| &n.0)), format!("order={}", a.order.join("|")), format!("links={:?}", a.links), format!("voice={:?}|{}|{}|{}|{:?}|{}", a.voice.state, a.voice.ready, a.voice.text, a.voice.part, a.voice.problem, a.voice.lang), format!("disk={}|{}|{}|{}|{}|{:?}", a.disk.now.at, a.disk.now.done, a.disk.now.sum, a.disk.now.used, a.disk.now.files, a.disk.note.as_ref().map(|n| &n.0))];
+                let mut v = vec![format!("toast={:?}", a.toast.as_ref().map(|t| if let Toast::Agent(n) = &t.0 { format!("{} {}", agents::headline(n), n.text) } else { "other".into() })), format!("picked={:?} sure={} note={:?}", a.tasks, a.sure.is_some(), a.task_note.as_ref().map(|n| &n.0)), format!("order={}", a.order.join("|")), format!("links={:?}", a.links), format!("voice={:?}|{}|{}|{}|{:?}|{}", a.voice.state, a.voice.ready, a.voice.text, a.voice.part, a.voice.problem, a.voice.lang), format!("update={:?}", a.update.state), format!("phone={:?}|{}|{:?}|{:?}|{}", a.phone.state, a.phone.url, a.phone.load, a.phone.problem, match &a.toast { Some((Toast::Phone(q), _)) => format!("ask {} {} {}", q.who, q.what, q.sure), Some((Toast::Got(w, v), _)) => format!("got {w} {v:?}"), Some((Toast::Link(w, l), _)) => format!("link {w} {l}"), Some((Toast::Say(_, s, _), _)) => format!("say {s}"), _ => String::new() }), format!("disk={}|{}|{}|{}|{}|{:?}", a.disk.now.at, a.disk.now.done, a.disk.now.sum, a.disk.now.used, a.disk.now.files, a.disk.note.as_ref().map(|n| &n.0))];
                 v.extend(a.disk.now.rows.iter().map(|r| format!("row={}|{}", r.size, r.path)));
                 v.extend(a.agents.iter().map(|s| format!("agent={:?} unseen={} for={}", s.news, s.unseen, s.since.elapsed().as_secs())));
                 v.extend(a.hits.iter().map(|h| format!("hit={}|{}|{}", h.title, h.sub, h.note)));
@@ -2550,6 +2707,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             a.save_note();
             a.tray(false);
             crate::wall::stop();
+            a.phone.stop();
             let _ = RevokeDragDrop(h);
             let _ = RemoveClipboardFormatListener(h);
             PostQuitMessage(0);
@@ -2664,6 +2822,8 @@ pub fn run(first: Option<&str>) -> Result<()> {
             disk: Default::default(),
             flash: None,
             voice: Default::default(),
+            phone: Default::default(),
+            update: Default::default(),
             start: Instant::now(),
             view: None,
             load_at: None,
@@ -2698,6 +2858,10 @@ pub fn run(first: Option<&str>) -> Result<()> {
                 a.set.save();
             }
         }
+        if a.set.phone {
+            a.phone.start(false);
+        }
+        let new = a.update.begin();
         SetCoalescableTimer(Some(hwnd), T_TRIM, 4000, None, 1000);
         match first {
             Some(c) => a.run(c),
@@ -2708,7 +2872,11 @@ pub fn run(first: Option<&str>) -> Result<()> {
                     t.1 = Instant::now() + Duration::from_secs(4);
                 }
             }
-            None => {}
+            None => {
+                if let Some(v) = new {
+                    a.show_toast(Toast::Say('\u{E73E}', format!("Notch is now version {v}"), 0xff30d158));
+                }
+            }
         }
         let mut m = MSG::default();
         loop {

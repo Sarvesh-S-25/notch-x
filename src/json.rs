@@ -202,6 +202,12 @@ impl Json {
     }
 }
 
+pub fn quoted(s: &str) -> String {
+    let mut o = String::new();
+    quote(s, &mut o);
+    o
+}
+
 fn quote(s: &str, o: &mut String) {
     o.push('"');
     for c in s.chars() {

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-title" content="Send to {PC}">
+<title>Send to {PC}</title>
+<style>
+:root{--bg:#f2f2f7;--card:#fff;--text:#111;--dim:#6b6b70;--line:#e2e2e7;--blue:#0071e3;--ok:#1f8a3b;--bad:#d70015}
+@media(prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#f5f5f7;--dim:#a0a0a6;--line:#38383a;--blue:#0a84ff;--ok:#30d158;--bad:#ff6961}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.4 -apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:520px;margin:auto;padding:calc(env(safe-area-inset-top) + 28px) 16px calc(env(safe-area-inset-bottom) + 28px)}
+h1{font-size:28px;line-height:1.2;margin:0 4px 20px;overflow-wrap:anywhere}
+.card{background:var(--card);border-radius:18px;padding:16px;margin-bottom:16px}
+.big{display:block;width:100%;border:0;border-radius:14px;padding:15px;background:var(--blue);color:#fff;font:inherit;font-weight:600;text-align:center;cursor:pointer}
+.big:active{opacity:.75}.big[disabled]{opacity:.4}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input[type=file]:focus-visible+label,button:focus-visible,textarea:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+textarea{display:block;width:100%;min-height:112px;margin-bottom:12px;padding:12px;border:1px solid var(--line);border-radius:12px;background:transparent;color:inherit;font:inherit;resize:vertical}
+ul{list-style:none;margin:0;padding:0}
+li{padding:12px 0 0}
+li div{display:flex;gap:12px;justify-content:space-between}
+li span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+li span:last-child{color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
+li.ok span:last-child{color:var(--ok)}li.bad span:last-child{color:var(--bad)}
+progress{display:block;width:100%;height:4px;margin-top:8px;accent-color:var(--blue)}
+li.ok progress,li.bad progress{display:none}
+#said{min-height:24px;margin:12px 4px 0;color:var(--dim);font-size:15px}
+</style>
+<main>
+<h1>Send to {PC}</h1>
+<section class="card">
+<input id="pick" type="file" multiple><label class="big" for="pick">Choose photos or files</label>
+<ul id="list"></ul>
+</section>
+<section class="card">
+<textarea id="text" aria-label="Text or link" placeholder="Text or a link"></textarea>
+<button class="big" id="go" disabled>Send text</button>
+<p id="said" role="status"></p>
+</section>
+</main>
+<script>
+const $=i=>document.getElementById(i),at=location.pathname.replace(/\/+$/,'');
+const queue=[];let busy=false;
+$('pick').onchange=e=>{
+  for(const f of e.target.files){
+    const li=document.createElement('li'),row=document.createElement('div'),name=document.createElement('span'),state=document.createElement('span'),bar=document.createElement('progress');
+    name.textContent=f.name;state.textContent='Waiting';bar.max=1;bar.value=0;
+    row.append(name,state);li.append(row,bar);$('list').append(li);
+    queue.push({f,li,state,bar});
+  }
+  e.target.value='';next();
+};
+function next(){
+  if(busy||!queue.length)return;
+  busy=true;
+  const q=queue.shift(),x=new XMLHttpRequest();
+  const end=(ok,s)=>{q.li.className=ok?'ok':'bad';q.state.textContent=s;busy=false;next()};
+  x.open('POST',at+'/file?name='+encodeURIComponent(q.f.name)+'&more='+queue.length);
+  x.upload.onprogress=e=>{if(e.lengthComputable&&e.total){q.bar.value=e.loaded/e.total;q.state.textContent=Math.floor(100*e.loaded/e.total)+'%'}};
+  x.onload=()=>{let m='Not sent';try{m=JSON.parse(x.responseText).message}catch{}end(x.status===200,x.status===200?'Sent':m)};
+  x.onerror=()=>end(false,'PC not reached');
+  x.send(q.f);
+}
+$('text').oninput=()=>{$('go').disabled=!$('text').value.trim();$('said').textContent=''};
+$('go').onclick=async()=>{
+  $('go').disabled=true;
+  try{
+    const r=await fetch(at+'/text',{method:'POST',body:$('text').value});
+    if(!r.ok)throw 0;
+    $('text').value='';$('said').textContent='Sent. It is on the clipboard of your PC.';
+  }catch{$('said').textContent='That didn’t work. Is the notch still running, and are you on the same Wi-Fi?';$('go').disabled=false}
+};
+onbeforeunload=e=>{if(busy)e.preventDefault()};
+</script>
+</html>

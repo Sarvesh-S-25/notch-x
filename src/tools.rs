@@ -21,7 +21,7 @@ pub fn hex(c: u32) -> String {
     format!("#{:06X}", c & 0xff_ffff)
 }
 
-fn known(id: &GUID) -> PathBuf {
+pub fn known(id: &GUID) -> PathBuf {
     unsafe {
         SHGetKnownFolderPath(id, KF_FLAG_CREATE, None)
             .ok()

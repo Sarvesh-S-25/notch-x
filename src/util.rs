@@ -38,12 +38,14 @@ pub enum Say {
     Sizes,
     Binned,
     Voice,
+    Phone,
+    Update,
 }
 
 impl Say {
     pub fn from(n: usize) -> Option<Say> {
         use Say::*;
-        [Shot, Text, Colour, Converted, Failed, Progress, Thumb, Lyrics, Rates, Apps, Open, Quit, ClipImage, Toast, Weather, Wall, Agent, Found, Answer, Sizes, Binned, Voice].into_iter().find(|s| *s as usize == n)
+        [Shot, Text, Colour, Converted, Failed, Progress, Thumb, Lyrics, Rates, Apps, Open, Quit, ClipImage, Toast, Weather, Wall, Agent, Found, Answer, Sizes, Binned, Voice, Phone, Update].into_iter().find(|s| *s as usize == n)
     }
 }
 

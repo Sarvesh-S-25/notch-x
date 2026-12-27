@@ -227,6 +227,8 @@ pub struct Wish {
     pub autostart: bool,
     pub desktop: bool,
     pub open: bool,
+    /// The notch updates itself: it comes back without showing itself.
+    pub updated: bool,
 }
 
 fn full(e: std::io::Error, what: &str) -> String {
@@ -248,10 +250,12 @@ pub fn install(wish: Wish, step: &dyn Fn(f32)) -> Done {
     let _ = std::fs::remove_dir_all(&new);
     if r.is_err() && was && running(&dir).is_empty() {
         // It ran before, so it runs again.
-        open(&dir);
+        if wish.updated { start(&dir) } else { open(&dir) }
     }
     r?;
-    if wish.open {
+    if wish.updated {
+        start(&dir);
+    } else if wish.open {
         open(&dir);
     }
     step(1.0);
@@ -308,6 +312,11 @@ fn lay(dir: &Path, new: &Path, wish: Wish, step: &dyn Fn(f32)) -> Done {
     put_number(&k, "NoRepair", 1);
     put_number(&k, "EstimatedSize", (size() / 1024) as u32);
     Ok(())
+}
+
+/// As at logon, out of sight. Only for updates, which the notch itself starts and never as an administrator.
+fn start(dir: &Path) {
+    let _ = Command::new(dir.join("Notch.exe")).current_dir(dir).spawn();
 }
 
 /// Through Explorer, so it runs as you even if the installer was started as an administrator.

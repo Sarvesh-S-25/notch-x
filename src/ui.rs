@@ -249,6 +249,34 @@ impl App {
                 t.left(cv, "Screenshot saved", 70.0, cy - 8.5, st(13.5, SEMI), WHITE);
                 t.left(cv, "Copied. Drag it anywhere", 70.0, cy + 9.0, st(12.0, REG).max(w - 84.0), DIM);
             }
+            Some(Toast::Got(who, v)) => {
+                match v.first().and_then(|p| self.pic(p)) {
+                    Some(i) => cv.img(&i, 12.0, 8.0, 46.0, 46.0, 9.0),
+                    None => {
+                        cv.rrect(12.0, 8.0, 46.0, 46.0, 9.0, CARD);
+                        t.icon(cv, '\u{E8A5}', 35.0, cy, 20.0, DIM);
+                    }
+                }
+                let name = v.first().map(|p| util::file_name(p)).unwrap_or_default();
+                t.left(cv, &if v.len() == 1 { name } else { format!("{} files", v.len()) }, 70.0, cy - 8.5, st(13.5, SEMI).max(w - 86.0), WHITE);
+                t.left(cv, &format!("From {who}. Drag it anywhere, or click to open"), 70.0, cy + 9.0, st(12.0, REG).max(w - 84.0), DIM);
+            }
+            Some(Toast::Link(who, l)) => {
+                let a = self.accent();
+                t.icon(cv, '\u{E71B}', 30.0, cy, 17.0, a);
+                t.left(cv, &l, 56.0, cy - 8.5, st(13.5, SEMI).max(w - 74.0), WHITE);
+                t.left(cv, &format!("From {who}, copied. Click to open it"), 56.0, cy + 9.0, st(12.0, REG).max(w - 74.0), DIM);
+            }
+            Some(Toast::Phone(q)) => {
+                let a = self.accent();
+                t.icon(cv, '\u{E8EA}', 30.0, 27.0, 20.0, a);
+                t.left(cv, &format!("{} wants to send", q.who), 56.0, 18.0, st(13.5, SEMI).max(w - 74.0), WHITE);
+                let all = self.phone_asks(&q);
+                for (i, l) in all.iter().enumerate() {
+                    t.left(cv, l, 56.0, 37.0 + i as f32 * 17.0, st(12.5, REG), 0xe0ffffff);
+                }
+                self.phone_buttons(cv, &q, w - 16.0, 36.0 + all.len() as f32 * 17.0);
+            }
             Some(Toast::Alarm(s)) => {
                 let p = 0.5 + 0.5 * (self.now.duration_since(self.blink).as_secs_f32() * 5.0).sin();
                 cv.rrect(14.0, cy - 16.0, 32.0, 32.0, 16.0, with_a(ORANGE, 0.25 + 0.35 * p));
@@ -327,6 +355,14 @@ impl App {
                 t.mid(cv, "Stop", w - 39.0, cy, st(12.0, SEMI), WHITE);
                 self.again(250, [0.0, 0.0, w, h]);
             }
+            None if self.phone.load.is_some() => {
+                let (p, name) = self.phone.load.clone().unwrap();
+                let a = self.accent();
+                cv.ring(24.0, cy, 8.0, 3.0, 0.0, 1.0, 0x30ffffff);
+                cv.ring(24.0, cy, 8.0, 3.0, 0.0, p, a);
+                t.left(cv, &name, 42.0, cy, st(12.5, SEMI).max(w - 102.0), WHITE);
+                t.right(cv, &format!("{:.0}%", p * 100.0), w - 18.0, cy, st(12.5, SEMI).tnum(), DIM);
+            }
             None if self.timer.end.is_some() => {
                 let left = self.timer.left().as_secs_f32();
                 let c = self.accent();
@@ -379,6 +415,7 @@ impl App {
             Page::Agents => self.agents_page(cv),
             Page::Disk => self.disk_page(cv),
             Page::Voice => self.voice_page(cv),
+            Page::Phone => self.phone_page(cv),
         }
         cv.alpha = al;
         cv.ox = ox;
@@ -414,7 +451,7 @@ impl App {
             x -= 32.0;
             x -= t.right(cv, &format!("{b}%"), x, 22.0, st(11.5, REG).tnum(), DIM) + 8.0;
         }
-        for (id, g, on) in [(Id::Pin, if self.pinned { '\u{E841}' } else { '\u{E718}' }, self.pinned), (Id::Tab(Page::Settings), '\u{E713}', self.page == Page::Settings), (Id::Tab(Page::Search), '\u{E721}', self.page == Page::Search), (Id::Mic, '\u{E720}', self.page == Page::Voice || self.voice.busy())] {
+        for (id, g, on) in [(Id::Pin, if self.pinned { '\u{E841}' } else { '\u{E718}' }, self.pinned), (Id::Tab(Page::Settings), '\u{E713}', self.page == Page::Settings), (Id::Tab(Page::Search), '\u{E721}', self.page == Page::Search), (Id::Mic, '\u{E720}', self.page == Page::Voice || self.voice.busy()), (Id::Tab(Page::Phone), '\u{E8EA}', self.page == Page::Phone)] {
             x -= 14.0;
             let c = if on { self.accent() } else { DIM };
             self.icon_button(cv, id, g, x, 22.0, 14.0, c);
@@ -1116,6 +1153,105 @@ impl App {
         };
     }
 
+    /// Yes, no, and always for a phone that asks. The right edge is given.
+    fn phone_buttons(&mut self, cv: &mut Canvas, q: &crate::phone::Ask, right: f32, y: f32) {
+        let t = self.text.clone();
+        let mut x = right;
+        for (id, s, bw, c) in [(Id::PhoneYes, "Accept", 84.0, GREEN), (Id::PhoneAlways, "Always", 80.0, 0xff636366), (Id::PhoneNo, "Decline", 80.0, 0xff636366)] {
+            // Only a phone that proves who it is can be let in for good.
+            if id == Id::PhoneAlways && !q.sure {
+                continue;
+            }
+            x -= bw;
+            let v = self.hot(cv, id, x, y, bw, 30.0);
+            cv.rrect(x, y, bw, 30.0, 15.0, mix(with_a(c, 0.72), c, v));
+            t.mid(cv, s, x + bw / 2.0, y + 15.0, st(13.0, SEMI), if id == Id::PhoneYes { 0xff08200e } else { WHITE });
+            x -= 8.0;
+        }
+    }
+
+    /// The code to scan, and what else brings something over from a phone.
+    fn phone_page(&mut self, cv: &mut Canvas) {
+        use crate::phone::State;
+        let t = self.text.clone();
+        let a = self.accent();
+        let state = self.phone.state;
+        let (code, n) = (std::mem::take(&mut self.phone.code.0), self.phone.code.1);
+        let here = state == State::On && n > 0;
+        let side = 182.0;
+        cv.rrect(16.0, 46.0, side, side, 16.0, if here { 0xffffffff } else { 0x12ffffff });
+        if here {
+            // Whole pixels, or the squares would get seams. Four squares of white belong around the code.
+            let m = ((side * cv.s) / (n as f32 + 6.0)).floor() / cv.s;
+            let edge = |v: f32| (v * cv.s).round() / cv.s;
+            let (x0, y0) = (edge(16.0 + (side - m * n as f32) / 2.0 + cv.ox) - cv.ox, edge(46.0 + (side - m * n as f32) / 2.0 + cv.oy) - cv.oy);
+            for y in 0..n {
+                let mut x = 0;
+                while x < n {
+                    let run = code[y * n + x..(y + 1) * n].iter().take_while(|b| **b).count();
+                    if run > 0 {
+                        cv.rrect(x0 + x as f32 * m, y0 + y as f32 * m, run as f32 * m, m, 0.0, 0xff000000);
+                    }
+                    x += run + 1;
+                }
+            }
+        } else {
+            t.icon(cv, '\u{E8EA}', 16.0 + side / 2.0, 46.0 + side / 2.0, 44.0, FAINT);
+        }
+        self.phone.code.0 = code;
+        let x = 218.0;
+        let w = 624.0 - x;
+        if let Some((crate::app::Toast::Phone(q), _)) = self.toast.clone() {
+            t.left(cv, &format!("{} wants to send", q.who), x, 62.0, st(14.5, SEMI).max(w), WHITE);
+            for (i, l) in t.lines(&q.what, st(12.5, REG).wrap(w, 90_000.0), self.scale).iter().take(6).enumerate() {
+                t.left(cv, l, x, 86.0 + i as f32 * 17.0, st(12.5, REG).max(w), 0xe0ffffff);
+            }
+            self.phone_buttons(cv, &q, 624.0, 196.0);
+            return;
+        }
+        if state != State::On {
+            let (head, l1, l2, button) = match state {
+                State::Start => ("One moment…", "If Windows asks whether Notch may make changes, press Yes.", "It opens the firewall for this, on your own network only.", ""),
+                State::Wall => ("Windows still keeps phones out", "The firewall has to let Notch in, on your own network only.", "Windows asks for that once. Press Yes there.", "Let phones in"),
+                _ => ("Photos, files and text from your phone", "They land on the shelf, text on the clipboard. No cable, no cloud.", "Phone and PC have to be on the same Wi-Fi.", "Turn on"),
+            };
+            t.left(cv, head, x, 84.0, st(15.0, SEMI).max(w), WHITE);
+            t.left(cv, l1, x, 110.0, st(12.5, REG).max(w), DIM);
+            t.left(cv, l2, x, 128.0, st(12.5, REG).max(w), DIM);
+            if !button.is_empty() {
+                self.chip(cv, Id::PhoneOn, button, x, 150.0, 30.0, true);
+            }
+            if let Some(p) = &self.phone.problem {
+                t.left(cv, p, x, 202.0, st(12.0, REG).max(w), ORANGE);
+            }
+            return;
+        }
+        if here {
+            t.left(cv, "Scan with your phone's camera", x, 60.0, st(14.5, SEMI).max(w), WHITE);
+            t.left(cv, "A page opens there: pick photos or files, or type text.", x, 80.0, st(12.5, REG).max(w), DIM);
+        } else {
+            t.left(cv, "No network", x, 60.0, st(14.5, SEMI), WHITE);
+            t.left(cv, "Connect this PC to the Wi-Fi your phone is on.", x, 80.0, st(12.5, REG).max(w), DIM);
+        }
+        t.left(cv, "Or straight from the Share menu", x, 114.0, st(14.5, SEMI).max(w), WHITE);
+        t.left(cv, "With the free LocalSend app on the phone. This PC shows up there as", x, 134.0, st(12.5, REG).max(w), DIM);
+        t.left(cv, &crate::phone::pc(), x, 152.0, st(12.5, SEMI).max(w), WHITE);
+        if let Some((p, name)) = self.phone.load.clone() {
+            t.left(cv, &name, x, 178.0, st(12.0, REG).max(w - 50.0), WHITE);
+            t.right(cv, &format!("{:.0}%", p * 100.0), 624.0, 178.0, st(12.0, SEMI).tnum(), WHITE);
+            cv.rrect(x, 190.0, w, 5.0, 2.5, 0x28ffffff);
+            cv.rrect(x, 190.0, (w * p).max(5.0), 5.0, 2.5, a);
+        } else if let Some(p) = &self.phone.problem {
+            t.left(cv, p, x, 184.0, st(12.0, REG).max(w), ORANGE);
+        }
+        let mut bx = x;
+        bx += self.chip(cv, Id::PhoneOpen, "Received files", bx, 202.0, 26.0, false) + 6.0;
+        if self.phone.known > 0 {
+            bx += self.chip(cv, Id::PhoneForget, "Ask every phone again", bx, 202.0, 26.0, false) + 6.0;
+        }
+        self.chip(cv, Id::PhoneOff, "Turn off", bx, 202.0, 26.0, false);
+    }
+
     /// The biggest folders and files of one place. A click goes into a folder.
     fn disk_page(&mut self, cv: &mut Canvas) {
         let t = self.text.clone();
@@ -1513,6 +1649,33 @@ impl App {
             None => "Your own video, GIF or pictures, behind the desktop icons".into(),
         };
         t.left(cv, &s, 68.0 + tw, y + 21.0, st(11.5, REG).max(bx - 80.0 - tw), DIM);
+        // New versions.
+        use crate::update::State;
+        let y = 368.0;
+        cv.rrect(16.0, y, 608.0, 42.0, 14.0, 0x12ffffff);
+        t.icon(cv, '\u{E895}', 37.0, y + 21.0, 15.0, WHITE);
+        let on = self.set.update;
+        let v = self.hot(cv, Id::Updates, 16.0, y, 440.0, 42.0);
+        cv.rrect(16.0, y, 608.0, 42.0, 14.0, with_a(0x10ffffff, v));
+        let tw = t.left(cv, "Automatic updates", 56.0, y + 21.0, st(12.5, SEMI), WHITE);
+        cv.rrect(68.0 + tw, y + 11.5, 34.0, 19.0, 9.5, if on { a } else { 0x34ffffff });
+        cv.rrect(70.0 + tw + if on { 15.0 } else { 0.0 }, y + 13.5, 15.0, 15.0, 7.5, 0xffffffff);
+        let (s, button) = match &self.update.state {
+            State::Unknown => (String::new(), "Check now"),
+            State::Looking => ("Looking…".into(), ""),
+            State::Latest => ("Up to date".into(), "Check now"),
+            State::Ready(v, _) if on => (format!("{v} installs while you're away"), "Install now"),
+            State::Ready(v, _) => (format!("{v} is ready"), "Install now"),
+            State::Out(v) => (format!("{v} is out"), "Get it"),
+            State::Failed(s) => (s.clone(), "Try again"),
+        };
+        let mut bx = 616.0;
+        if !button.is_empty() {
+            bx -= t.size(cv, button, st(12.0, SEMI)).0 + 24.0;
+            self.chip(cv, Id::UpdateNow, button, bx, y + 8.0, 26.0, matches!(self.update.state, State::Ready(..) | State::Out(_)));
+        }
+        let here = format!("Version {}", crate::update::version());
+        t.left(cv, &if s.is_empty() { here } else { format!("{here}. {s}") }, 116.0 + tw, y + 21.0, st(11.5, REG).max(bx - 126.0 - tw), DIM);
     }
 
     fn search_page(&mut self, cv: &mut Canvas) {
@@ -1987,6 +2150,31 @@ impl App {
                     _ => util::reveal(&r.path),
                 }
             }
+            Id::Updates => {
+                self.set.update = !self.set.update;
+                self.set.save();
+            }
+            Id::UpdateNow => match self.update.state {
+                crate::update::State::Ready(..) => self.update.run(),
+                crate::update::State::Out(_) => {
+                    util::open("https://github.com/Sarvesh-S-25/notch-x/releases/latest");
+                    self.close();
+                }
+                _ => self.update.look(),
+            },
+            Id::PhoneOn => self.phone_switch(true),
+            Id::PhoneOff => self.phone_switch(false),
+            Id::PhoneForget => {
+                crate::phone::forget();
+                self.phone.look();
+            }
+            Id::PhoneOpen => {
+                util::open(&crate::phone::folder().to_string_lossy());
+                self.close();
+            }
+            Id::PhoneYes => self.phone_reply(crate::phone::Reply::Yes),
+            Id::PhoneNo => self.phone_reply(crate::phone::Reply::No),
+            Id::PhoneAlways => self.phone_reply(crate::phone::Reply::Always),
             Id::Allow => self.verdict(true),
             Id::Deny => self.verdict(false),
             Id::AgentAsk(i) => {
@@ -2039,8 +2227,12 @@ impl App {
             }
             Id::Hit(i) => self.hit(i),
             Id::Body => {
-                if self.mode == Mode::Pill {
+                // A question is answered with its buttons, not by a click beside them.
+                if self.mode == Mode::Pill && !self.asked_by_phone() {
                     match self.toast.take().map(|t| t.0) {
+                        Some(Toast::Got(_, v)) if v.len() == 1 => util::reveal(&v[0]),
+                        Some(Toast::Got(..)) => self.open(Page::Shelf),
+                        Some(Toast::Link(_, l)) => util::open(&l),
                         Some(Toast::Shot(p)) => util::open(&p),
                         Some(Toast::Alarm(_)) => {}
                         Some(Toast::Answer(_)) => self.run("ask"),

@@ -21,12 +21,14 @@ mod json;
 mod media;
 mod net;
 mod overlay;
+mod phone;
 mod search;
 mod store;
 mod sys;
 mod text;
 mod tools;
 mod ui;
+mod update;
 mod util;
 mod voice;
 mod wall;
@@ -78,6 +80,9 @@ fn main() {
             "--count" => disk::time(arg(1), arg(2).parse().unwrap_or(8)),
             "--recycle" => disk::recycle(arg(1)),
             "--ask" => ask::run(arg(1), arg(2)),
+            "--phone" => phone::run(&args[1..]),
+            "--phone-allow" => phone::allow(),
+            "--update" => update::run(arg(1) == "fetch"),
             "--sound" => sys::sound(arg(1)),
             "--wall-choose" => wall::choose(),
             "--wall-make" => wall::make(&args[1..]),

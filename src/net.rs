@@ -19,6 +19,11 @@ fn enc(s: &str) -> String {
 }
 
 fn get(host: &str, path: &str) -> Option<String> {
+    String::from_utf8(fetch(host, path, 2_000_000)?).ok()
+}
+
+/// Everything at an address, or nothing: never a part of it.
+pub fn fetch(host: &str, path: &str, most: usize) -> Option<Vec<u8>> {
     unsafe {
         let ok = |p: *mut std::ffi::c_void| (!p.is_null()).then_some(H(p));
         let s = ok(WinHttpOpen(w!("Notch/1.0"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
@@ -37,12 +42,14 @@ fn get(host: &str, path: &str) -> Option<String> {
         loop {
             let mut got = 0;
             WinHttpReadData(r.0, buf.as_mut_ptr() as *mut _, buf.len() as u32, &mut got).ok()?;
-            if got == 0 || out.len() > 2_000_000 {
-                break;
+            if got == 0 {
+                return Some(out);
+            }
+            if out.len() + got as usize > most {
+                return None;
             }
             out.extend_from_slice(&buf[..got as usize]);
         }
-        String::from_utf8(out).ok()
     }
 }
 

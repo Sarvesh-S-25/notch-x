@@ -191,7 +191,7 @@ impl Ui {
         self.page = Page::Busy;
         (self.progress, self.bar, self.focus, self.hot) = (0.0, 0.0, None, None);
         let (h, removing, all) = (self.hwnd.0 as isize, self.removing, self.all);
-        let wish = work::Wish { autostart: self.auto, desktop: self.desk, open: true };
+        let wish = work::Wish { autostart: self.auto, desktop: self.desk, open: true, updated: false };
         std::thread::spawn(move || unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let post = |m: u32, w: usize| {
@@ -661,7 +661,7 @@ fn main() {
     }
     if quiet {
         let old = work::autostart();
-        let wish = work::Wish { autostart: !has("--no-autostart") && old.unwrap_or(true), desktop: !has("--no-desktop") && (old.is_none() || work::on_desktop()), open: !has("--no-open") };
+        let wish = work::Wish { autostart: !has("--no-autostart") && old.unwrap_or(true), desktop: !has("--no-desktop") && (old.is_none() || work::on_desktop()), open: !has("--no-open"), updated: has("--updated") };
         let r = if removing { work::remove(has("--everything"), &|_| ()) } else { work::install(wish, &|_| ()) };
         if removing {
             work::last_words();

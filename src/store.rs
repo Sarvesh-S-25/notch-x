@@ -43,6 +43,10 @@ settings! {
     atlas: bool = true,
     // The film behind the desktop icons, or nothing.
     wall: String = String::new(),
+    // Files and text from a phone. Off until somebody wants it: it listens on the network.
+    phone: bool = false,
+    // New versions install themselves while nobody is at the PC.
+    update: bool = true,
 }
 
 pub fn read(name: &str) -> String {
