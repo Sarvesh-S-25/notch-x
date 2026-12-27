@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notch for Windows</title>
+<meta name="description" content="Rest your mouse at the top of the screen and Notch comes down over any app: music, files, notes, projects, timers, search. Free and open source, for Windows 10 and 11.">
+<meta name="theme-color" content="#ff7a3d">
+<link rel="canonical" href="https://notch-x-flame.vercel.app/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://notch-x-flame.vercel.app/">
+<meta property="og:title" content="Notch for Windows">
+<meta property="og:description" content="Rest your mouse at the top of the screen and it comes down over any app. Free and open source.">
+<meta property="og:image" content="https://notch-x-flame.vercel.app/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="fonts/league-gothic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="shots/home.webp" as="image">
+<link rel="stylesheet" href="style.css">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body>
+<main>
+
+<header class="screen tan" id="top">
+  <div class="notch" id="notch">
+    <img id="shot" src="shots/home.webp" width="1681" height="644" alt="Notch open on its Home page: the song that is playing, volume, brightness and a calendar">
+    <div class="tabs" id="tabs" role="group" aria-label="Pages of the notch"></div>
+  </div>
+  <p class="page" id="page" aria-live="polite"><b>Home.</b> The song that is playing, volume, brightness, calendar, weather.</p>
+  <div class="words">
+    <h1>Rest your mouse at the top</h1>
+    <div class="side">
+      <p>Notch comes down over whatever app you are in. Move away and it is gone. The one up there works: try its pages.</p>
+      <p class="go"><a class="btn" href="https://github.com/Sarvesh-S-25/notch-x/releases/latest/download/Notch-Setup.exe">Download for Windows</a> <a class="btn quiet" href="#video">Watch the video</a></p>
+      <p class="small">Free, for Windows 10 and 11</p>
+    </div>
+  </div>
+</header>
+
+<section class="film" id="video" aria-labelledby="film-title">
+  <h2 id="film-title">How to use it, in 86 seconds</h2>
+  <video id="film" controls playsinline preload="none" poster="poster.jpg" width="1920" height="1080" aria-label="Video: how to use Notch. Music and on-screen text, no speech.">
+    <source src="how-to-use-notch.mp4" type="video/mp4">
+    <a href="how-to-use-notch.mp4">Download the video</a>
+  </video>
+  <div class="jump" id="jump" role="group" aria-label="Jump to a part of the video">
+    <button data-t="0">Open it</button><button data-t="6.3">Install</button><button data-t="12.6">Pages</button><button data-t="18.9">Projects</button><button data-t="29.3">Phone</button><button data-t="46">Shelf</button><button data-t="56.5">Search</button><button data-t="60.7">Clipboard</button><button data-t="63.8">Timers</button><button data-t="66.9">Speak</button><button data-t="70.1">AI agents</button><button data-t="73.2">Updates</button>
+  </div>
+</section>
+
+<section class="screen sky">
+  <div class="clip"><video src="clips/projects.mp4" poster="clips/projects.jpg" width="1400" height="650" muted playsinline preload="none" aria-label="A new project is added, marked as stuck and given a note"></video></div>
+  <div class="words"><h2>A block for each project</h2><div class="side"><p>The symbol says how it stands: idea, working, stuck, paused or done. Click the symbol to change it, or the block to write notes.</p></div></div>
+</section>
+
+<section class="screen pink">
+  <div class="clip narrow"><video src="clips/ask.mp4" poster="clips/ask.jpg" width="1400" height="720" muted playsinline preload="none" aria-label="An iPhone asks to send three files. Accept is pressed and they arrive"></video></div>
+  <div class="words"><h2>Photos from your phone</h2><div class="side"><p>Scan the code on the Phone page and pick your photos, files or text. The phone needs no app, only the same Wi-Fi.</p><p>With the free LocalSend app you can also send from the Share menu. Nothing goes through the internet.</p></div></div>
+</section>
+
+<section class="screen butter">
+  <div class="clip"><video src="clips/shelf.mp4" poster="clips/shelf.jpg" width="1400" height="550" muted playsinline preload="none" aria-label="A photo on the shelf is converted to a PDF"></video></div>
+  <div class="words"><h2>Files wait on the shelf</h2><div class="side"><p>Drop files in and drag them out somewhere else later. They are still there after a restart. Pictures turn into PDF, ICO or ZIP on the spot.</p></div></div>
+</section>
+
+<section class="screen mint">
+  <div class="clip"><video src="clips/search.mp4" poster="clips/search.jpg" width="1400" height="584" muted playsinline preload="none" aria-label="Typing 18% of 2400 shows 432. Typing 26 miles in km shows the distance"></video></div>
+  <div class="words"><h2>Search, sums, units</h2><div class="side"><p><kbd>Alt</kbd> <kbd>Space</kbd> from any app. It finds apps, files and words inside documents, works out sums, and converts units and currencies.</p></div></div>
+</section>
+
+<section class="screen lime">
+  <div class="clip narrow"><video src="clips/agents.mp4" poster="clips/agents.jpg" width="1400" height="720" muted playsinline preload="none" aria-label="Claude Code asks to run a command. Allow is pressed, then it reports that it has finished"></video></div>
+  <div class="words"><h2>Answer your AI from here</h2><div class="side"><p>See what Claude Code, Codex, Gemini and Antigravity are doing, and which one is waiting for you. Allow or deny what Claude Code and Codex ask for without leaving your app.</p></div></div>
+</section>
+
+<section class="install tan" id="install" aria-labelledby="install-title">
+  <h2 id="install-title">Install it once</h2>
+  <ol>
+    <li><h3>Download Notch-Setup.exe</h3><p>It is 3 MB. You don’t need to be an administrator.</p><p><a class="btn" href="https://github.com/Sarvesh-S-25/notch-x/releases/latest/download/Notch-Setup.exe">Download for Windows</a></p></li>
+    <li><h3>If Windows warns you</h3><p>Press <b>More info</b>, then <b>Run anyway</b>. The installer isn’t signed, because a certificate costs money every year. You can compare its <a href="https://github.com/Sarvesh-S-25/notch-x/releases/latest">fingerprint</a> or read the <a href="https://github.com/Sarvesh-S-25/notch-x">source code</a>.</p></li>
+    <li><h3>Press Install</h3><p>Then rest your mouse at the top of the screen for a second and a half.</p></li>
+  </ol>
+  <dl>
+    <div><dt>Light</dt><dd>Written in Rust. The notch itself uses less than 10 MB of memory. Speech, phone transfer and the moving wallpaper run separately, only while they are on.</dd></div>
+    <div><dt>Private</dt><dd>No account and no tracking. Speech stays on your PC. It goes online for updates, and for lyrics, weather, currencies, the speech model and AI questions when you ask for them.</dd></div>
+    <div><dt>Up to date</dt><dd>It looks for new versions twice a day and installs them while you are away. You can switch that off in Settings.</dd></div>
+    <div><dt>Needs</dt><dd>Windows 10 version 1809 or newer, or Windows 11. 64-bit.</dd></div>
+  </dl>
+</section>
+</main>
+
+<footer>
+  <p><a href="https://github.com/Sarvesh-S-25/notch-x">Source code on GitHub</a>, MIT licence</p>
+  <p>The names, files and messages shown here are examples. Music in the video: “Happy Beats / Business Moves Vol. 11” by Sascha Ende, <a href="https://ende.app">ende.app</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Photos from Unsplash.</p>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

@@ -3,6 +3,8 @@
 A small native notch for Windows, written in Rust. Rest the mouse at the top centre of the screen
 for 1.5 seconds and it comes down over whatever app is in front.
 
+**[Website and how-to video](https://notch-x-flame.vercel.app)**
+
 ## Install
 
 1. Download **Notch-Setup.exe** from the [latest release](https://github.com/Sarvesh-S-25/notch-x/releases/latest).
@@ -29,6 +31,7 @@ is `Notch-Setup.exe --quiet`, with `--no-autostart`, `--no-desktop` and `--no-op
 | Clipboard | Text, links, files and pictures you copied. Pin what you need |
 | Timer | Timer, pomodoro, stopwatch |
 | Notes | A note that saves itself, and tasks |
+| Projects | A block for each thing you work on, with a status symbol (idea, working, stuck, paused, done) and its own notes. Click the symbol to change it, the block to write |
 | System | Processor, memory, network, disk. Task manager: apps grouped with all their processes, pick some and close or end them. Volume per app. Click the disk to see what fills it |
 | Agents | What Claude Code, Codex, Gemini and Antigravity are doing, and which one is waiting for you. Allow or deny what Claude Code and Codex ask for |
 | Speak | The microphone in the top bar. What you say is written down and copied |
@@ -169,6 +172,8 @@ other two and is built last. You need Rust and the Visual Studio build tools for
 
 `--features dev` adds test hooks (a simulated mouse, frame timings). Leave it out of real builds.
 
+The website is the `site` folder: plain files, no build step. `vercel deploy --prod` from there puts it online.
+
 ## Credits
 
 Written from scratch, with two Apple Music findings taken from MIT-licensed projects:
@@ -183,4 +188,7 @@ Files from phones use the open [LocalSend protocol](https://github.com/localsend
 Uses the `windows` crate (MIT or Apache-2.0) and `miniz_oxide` (MIT, Zlib or Apache-2.0). Speech to text uses
 [candle](https://github.com/huggingface/candle) (MIT or Apache-2.0) and OpenAI's Whisper "small" model in the packing of
 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (both MIT).
+Website and video: music "Happy Beats / Business Moves Vol. 11" by Sascha Ende, [ende.app](https://ende.app), CC BY 4.0; photos
+from Unsplash; fonts League Gothic and Outfit (SIL Open Font License).
+
 MIT licence, see `LICENSE`.

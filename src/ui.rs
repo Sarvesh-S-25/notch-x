@@ -409,6 +409,7 @@ impl App {
             Page::Clip => self.clip_page(cv),
             Page::Timer => self.timer_page(cv),
             Page::Notes => self.notes_page(cv),
+            Page::Projects => self.projects_page(cv),
             Page::System => self.system_page(cv),
             Page::Settings => self.settings_page(cv),
             Page::Search => self.search_page(cv),
@@ -905,6 +906,8 @@ impl App {
             Field::Search => &self.query,
             Field::Note => &self.note,
             Field::Todo => &self.todo,
+            Field::Name => &self.plan_name,
+            Field::Plan => &self.plan_note,
         };
         let s = if e.multi { st(size, REG).wrap(w, 90_000.0) } else { st(size, REG) };
         let Ok(l) = self.text.layout(&e.t, s, self.scale) else { return (0.0, 0.0) };
@@ -1009,6 +1012,88 @@ impl App {
                 let v = self.hot(cv, Id::TodoClear, 540.0, 259.0, 84.0, 22.0);
                 t.right(cv, "Clear done", 620.0, 270.0, st(11.5, SEMI), mix(DIM, WHITE, v));
             }
+        }
+    }
+
+    fn projects_page(&mut self, cv: &mut Canvas) {
+        if self.plan.is_some_and(|i| i < self.projects.len()) {
+            return self.project_page(cv);
+        }
+        let t = self.text.clone();
+        let w = t.left(cv, "Projects", 20.0, 56.0, st(14.0, SEMI), WHITE);
+        t.left(cv, &crate::projects::tally(&self.projects), 32.0 + w, 56.5, st(11.5, REG).max(430.0), DIM);
+        let v = self.hot(cv, Id::PlanNew, WIDTH - 76.0, 44.0, 60.0, 24.0);
+        cv.rrect(WIDTH - 76.0, 44.0, 60.0, 24.0, 12.0, mix(CARD, 0x38ffffff, v));
+        t.icon(cv, '\u{E710}', WIDTH - 61.0, 56.0, 9.0, WHITE);
+        t.left(cv, "New", WIDTH - 52.0, 56.0, st(11.5, SEMI), WHITE);
+        if self.projects.is_empty() {
+            t.mid(cv, "Press New for the first thing you're working on", WIDTH / 2.0, 98.0, st(13.5, SEMI), WHITE);
+            t.mid(cv, "Each has a status and its own notes. They stay on this PC.", WIDTH / 2.0, 119.0, st(12.0, REG), DIM);
+            return;
+        }
+        let (y0, vh, rh, bw) = (76.0, self.projects.len().div_ceil(3).min(3) as f32 * 68.0, 68.0, 197.3);
+        self.scroll_max = (self.projects.len().div_ceil(3) as f32 * rh - vh).max(0.0);
+        self.scroll.to = self.scroll.to.min(self.scroll_max);
+        let old = cv.push_clip(0.0, y0, WIDTH, vh);
+        self.view = Some([0.0, y0, WIDTH, vh]);
+        for i in 0..self.projects.len() {
+            let (x, y) = (16.0 + (i % 3) as f32 * (bw + 8.0), y0 + (i / 3) as f32 * rh - self.scroll.x);
+            if y > y0 + vh || y + rh < y0 {
+                continue;
+            }
+            let p = self.projects[i].clone();
+            let (_, g, word, c) = p.status.look();
+            let v = self.hot(cv, Id::Plan(i), x, y, bw, 60.0);
+            let vs = self.hot(cv, Id::PlanNext(i), x + 6.0, y + 8.0, 44.0, 44.0);
+            cv.rrect(x, y, bw, 60.0, 15.0, mix(0x14ffffff, 0x2affffff, v.max(vs)));
+            cv.rrect(x + 11.0, y + 13.0, 34.0, 34.0, 11.0, with_a(c, 0.22 + 0.2 * vs));
+            t.icon(cv, g, x + 28.0, y + 30.0, 15.0, c);
+            let done = p.status == crate::projects::Status::Done;
+            t.left(cv, if p.name.trim().is_empty() { "No name" } else { p.name.trim() }, x + 55.0, y + 21.0, st(13.0, SEMI).max(bw - 65.0), if done { DIM } else { WHITE });
+            let tw = t.left(cv, word, x + 55.0, y + 40.0, st(11.0, SEMI), c);
+            t.left(cv, p.line(), x + 61.0 + tw, y + 40.0, st(11.0, REG).max(bw - 71.0 - tw), DIM);
+        }
+        cv.clip = old;
+        self.view = None;
+        if self.scroll_max > 0.0 {
+            let k = vh / (vh + self.scroll_max);
+            cv.rrect(WIDTH - 9.0, y0 + (vh - vh * k) * (self.scroll.x / self.scroll_max), 3.0, vh * k, 1.5, 0x40ffffff);
+        }
+    }
+
+    fn project_page(&mut self, cv: &mut Canvas) {
+        let t = self.text.clone();
+        let Some(status) = self.plan.and_then(|i| self.projects.get(i)).map(|p| p.status) else { return };
+        self.icon_button(cv, Id::PlanBack, '\u{E72B}', 32.0, 63.0, 14.0, DIM);
+        cv.rrect(50.0, 46.0, 486.0, 34.0, 13.0, CARD);
+        self.hot(cv, Id::Field(Field::Name), 50.0, 46.0, 486.0, 34.0);
+        self.edit(cv, Field::Name, 62.0, 46.0, 462.0, 34.0, 15.0, "What are you working on?");
+        if self.plan_sure.is_some_and(|s| s.elapsed().as_secs() >= 4) {
+            self.plan_sure = None;
+        }
+        let sure = self.plan_sure.is_some();
+        if sure {
+            self.again(500, [540.0, 44.0, 90.0, 38.0]);
+        }
+        let v = self.hot(cv, Id::PlanGone, 544.0, 46.0, 80.0, 34.0);
+        cv.rrect(544.0, 46.0, 80.0, 34.0, 13.0, if sure { RED } else { mix(CARD, 0x34ffffff, v) });
+        t.mid(cv, if sure { "Sure?" } else { "Delete" }, 584.0, 63.0, st(12.0, SEMI), if sure { WHITE } else { mix(DIM, WHITE, v) });
+        for (i, (s, g, word, c)) in crate::projects::ALL.into_iter().enumerate() {
+            let x = 16.0 + i as f32 * 123.2;
+            let on = s == status;
+            let v = self.hot(cv, Id::PlanIs(i as u8), x, 88.0, 115.2, 30.0);
+            cv.rrect(x, 88.0, 115.2, 30.0, 12.0, if on { with_a(c, 0.28) } else { mix(0x12ffffff, 0x28ffffff, v) });
+            let tw = t.size(cv, word, st(12.0, SEMI)).0;
+            let left = x + (115.2 - tw - 20.0) / 2.0;
+            t.icon(cv, g, left + 6.0, 103.0, 12.0, if on { c } else { mix(DIM, c, v) });
+            t.left(cv, word, left + 20.0, 103.0, st(12.0, SEMI), if on { WHITE } else { DIM });
+        }
+        cv.rrect(16.0, 126.0, 608.0, 154.0, 18.0, 0x12ffffff);
+        self.hot(cv, Id::Field(Field::Plan), 16.0, 126.0, 608.0, 154.0);
+        self.edit(cv, Field::Plan, 30.0, 138.0, 582.0, 130.0, 13.5, "Next steps, links, anything. It saves itself.");
+        if self.scroll_max > 0.0 {
+            let k = 130.0 / (130.0 + self.scroll_max);
+            cv.rrect(617.0, 138.0 + (130.0 - 130.0 * k) * (self.scroll.x / self.scroll_max), 3.0, 130.0 * k, 1.5, 0x40ffffff);
         }
     }
 
@@ -1859,6 +1944,7 @@ impl App {
     pub fn click(&mut self, id: Id) {
         match id {
             Id::Tab(Page::Search) => self.run("search"),
+            Id::Tab(Page::Projects) if self.page == Page::Projects => self.plan_open(None),
             Id::Tab(p) => self.go(p),
             Id::Pin => self.pinned = !self.pinned,
             Id::Play => {
@@ -2006,6 +2092,36 @@ impl App {
                 self.todos.retain(|t| !t.0);
                 self.save_todos();
             }
+            Id::Plan(i) => self.plan_open(Some(i)),
+            Id::PlanNext(i) => {
+                if let Some(p) = self.projects.get_mut(i) {
+                    p.status = p.status.next();
+                    self.projects_saved = false;
+                    self.save_note();
+                }
+            }
+            Id::PlanNew => {
+                self.projects.insert(0, crate::projects::Project { name: String::new(), status: crate::projects::Status::Working, note: String::new() });
+                self.plan_open(Some(0));
+                self.take_focus(Field::Name);
+            }
+            Id::PlanBack => self.plan_open(None),
+            Id::PlanIs(i) => {
+                if let Some(p) = self.plan.and_then(|k| self.projects.get_mut(k)) {
+                    p.status = crate::projects::ALL[i as usize % 5].0;
+                    self.projects_saved = false;
+                    self.save_note();
+                }
+            }
+            Id::PlanGone => match (self.plan_sure, self.plan) {
+                (Some(_), Some(i)) if i < self.projects.len() => {
+                    self.projects.remove(i);
+                    self.projects_saved = false;
+                    self.plan = None;
+                    self.plan_open(None);
+                }
+                _ => self.plan_sure = Some(Instant::now()),
+            },
             Id::Toggle(i) => {
                 let s = &mut self.set;
                 match i {
@@ -2263,6 +2379,8 @@ impl App {
             Field::Search => (58.0, 55.0, 0.0, 16.0),
             Field::Note => (30.0, 58.0 - self.scroll.x, 346.0, 13.5),
             Field::Todo => (414.0, 54.0, 0.0, 13.0),
+            Field::Name => (62.0, 53.0, 0.0, 15.0),
+            Field::Plan => (30.0, 138.0 - self.scroll.x, 578.0, 13.5),
         };
         let s = self.scale;
         let t = self.text.clone();
@@ -2281,18 +2399,20 @@ impl App {
     /// Up and down inside the note, by what is on screen rather than by paragraph.
     pub fn caret_line(&mut self, down: bool, extend: bool) {
         let size = 13.5;
-        let (cx, cy) = self.caret_xy(Field::Note, 346.0, size);
+        let (f, w) = if self.focus == Some(Field::Plan) { (Field::Plan, 578.0) } else { (Field::Note, 346.0) };
+        let (cx, cy) = self.caret_xy(f, w, size);
         let line = size * 1.34;
         let y = if down { cy + line * 1.5 } else { cy - line * 0.5 };
         if y < 0.0 {
-            self.note.move_to(0, extend);
+            self.field(f).move_to(0, extend);
             return;
         }
-        let Ok(l) = self.text.layout(&self.note.t, st(size, REG).wrap(346.0, 90_000.0), self.scale) else { return };
+        let (t, s) = (self.text.clone(), self.scale);
+        let Ok(l) = t.layout(&self.field(f).t, st(size, REG).wrap(w, 90_000.0), s) else { return };
         let (mut trail, mut inside, mut m) = (Default::default(), Default::default(), Default::default());
         unsafe {
             if l.HitTestPoint(cx * self.scale, y * self.scale, &mut trail, &mut inside, &mut m).is_ok() {
-                self.note.move_to(m.textPosition as usize + if trail.as_bool() { m.length as usize } else { 0 }, extend);
+                self.field(f).move_to(m.textPosition as usize + if trail.as_bool() { m.length as usize } else { 0 }, extend);
             }
         }
     }

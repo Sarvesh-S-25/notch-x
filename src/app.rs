@@ -7,6 +7,7 @@ use crate::clip::{self, Got, History, What};
 use crate::edit::{Did, Edit};
 use crate::gfx::{Canvas, Img};
 use crate::overlay::Dib;
+use crate::projects::{self, Project};
 use crate::search::{self, Act, Hit, Look};
 use crate::store::{self, Settings};
 use crate::sys::{self, Load};
@@ -72,6 +73,7 @@ pub enum Page {
     Clip,
     Timer,
     Notes,
+    Projects,
     System,
     Agents,
     Settings,
@@ -81,13 +83,14 @@ pub enum Page {
     Phone,
 }
 
-pub const TABS: [(Page, char, &str); 8] = [
+pub const TABS: [(Page, char, &str); 9] = [
     (Page::Home, '\u{E80F}', "Home"),
     (Page::Shelf, '\u{E8B7}', "Shelf"),
     (Page::Tools, '\u{E90F}', "Tools"),
     (Page::Clip, '\u{F0E3}', "Clipboard"),
     (Page::Timer, '\u{E916}', "Timer"),
     (Page::Notes, '\u{E70B}', "Notes"),
+    (Page::Projects, '\u{F168}', "Projects"),
     (Page::System, '\u{E9D9}', "System"),
     (Page::Agents, '\u{E99A}', "Agents"),
 ];
@@ -132,6 +135,12 @@ pub enum Id {
     Todo(usize),
     TodoX(usize),
     TodoClear,
+    Plan(usize),
+    PlanNext(usize),
+    PlanNew,
+    PlanBack,
+    PlanIs(u8),
+    PlanGone,
     Toggle(u8),
     Dwell,
     PillMode(u8),
@@ -189,6 +198,9 @@ pub enum Field {
     Search,
     Note,
     Todo,
+    /// The name and the notes of the project that is open.
+    Name,
+    Plan,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -348,6 +360,13 @@ pub struct App {
     pub note_saved: bool,
     pub todo: Edit,
     pub todos: Vec<(bool, String)>,
+    pub projects: Vec<Project>,
+    pub projects_saved: bool,
+    /// The one that is open, instead of the blocks.
+    pub plan: Option<usize>,
+    pub plan_name: Edit,
+    pub plan_note: Edit,
+    pub plan_sure: Option<Instant>,
     pub query: Edit,
     pub hits: Vec<Hit>,
     pub sel: usize,
@@ -479,6 +498,8 @@ impl App {
             Page::Clip => 306.0,
             Page::Timer => 204.0,
             Page::Notes => 296.0,
+            Page::Projects if self.plan.is_some() => 296.0,
+            Page::Projects => 86.0 + self.projects.len().div_ceil(3).clamp(1, 3) as f32 * 68.0,
             Page::System => if self.mixer.is_empty() { 344.0 } else { 402.0 },
             Page::Agents => 134.0 + self.agents.len().clamp(1, 4) as f32 * 52.0,
             Page::Settings => 427.0,
@@ -682,6 +703,11 @@ impl App {
             self.hits.clear();
             self.found.clear();
             self.look = Look::All;
+        }
+        if self.page == Page::Projects {
+            // Back where it was next time, unless there was nothing in it.
+            let i = self.plan.filter(|i| self.projects.get(*i).is_some_and(|p| !p.empty()));
+            self.plan_open(i);
         }
         if self.page == Page::Disk {
             self.disk.leave();
@@ -1205,6 +1231,28 @@ impl App {
             store::write("notes.txt", &self.note.text());
             self.note_saved = true;
         }
+        if !self.projects_saved {
+            store::write("projects.txt", &projects::write(&self.projects));
+            self.projects_saved = true;
+        }
+    }
+    /// Opens a project, or goes back to the blocks. One left without a word is gone again.
+    pub fn plan_open(&mut self, i: Option<usize>) {
+        self.save_note();
+        self.focus = self.focus.filter(|f| !matches!(f, Field::Name | Field::Plan));
+        if let Some(k) = self.plan.take().filter(|k| self.projects.get(*k).is_some_and(|p| p.empty())) {
+            self.projects.remove(k);
+            self.projects_saved = false;
+        }
+        self.plan_sure = None;
+        self.scroll = Spring::at(0.0);
+        self.scroll_max = 0.0;
+        if let Some(p) = i.and_then(|i| self.projects.get(i)) {
+            self.plan_name.set(&p.name);
+            self.plan_note.set(&p.note);
+            self.plan = i;
+        }
+        self.retarget();
     }
     pub fn save_todos(&self) {
         store::write("todo.txt", &self.todos.iter().map(|(d, t)| format!("{} {t}", if *d { 'x' } else { '-' })).collect::<Vec<_>>().join("\n"));
@@ -1742,6 +1790,7 @@ impl App {
                     "clip" => Page::Clip,
                     "timer" => Page::Timer,
                     "notes" => Page::Notes,
+                    "projects" => Page::Projects,
                     "system" => Page::System,
                     "disk" => Page::Disk,
                     "voice" => Page::Voice,
@@ -1940,7 +1989,17 @@ impl App {
         }
         q.reply(r);
         self.phone.known += (r == crate::phone::Reply::Always) as usize;
+        self.answered();
+    }
+
+    /// The question is gone but the pointer still rests where its button was. That isn't a wish for the panel.
+    fn answered(&mut self) {
         self.toast = None;
+        if self.mode == Mode::Pill {
+            self.dwell = Some(Instant::now() + Duration::from_secs(3));
+            let m = self.rest();
+            self.set_mode(m);
+        }
         self.touch();
     }
 
@@ -1980,8 +2039,7 @@ impl App {
             s.news.reply = 0;
             s.unseen = false;
         }
-        self.toast = None;
-        self.touch();
+        self.answered();
     }
 
     /// Starts or ends the moving wallpaper and remembers it.
@@ -2188,7 +2246,7 @@ impl App {
                 }
                 return;
             }
-            if id == Id::Field(Field::Note) {
+            if matches!(id, Id::Field(Field::Note | Field::Plan)) {
                 self.place_caret(true);
             }
             if (x - from.0).hypot(y - from.1) > 6.0 {
@@ -2321,7 +2379,8 @@ impl App {
                     self.save_todos();
                 }
             }
-            (Some(Field::Note), VK_UP | VK_DOWN) => self.caret_line(vk == VK_DOWN, shift),
+            (Some(Field::Name), VK_RETURN | VK_TAB | VK_DOWN) => self.take_focus(Field::Plan),
+            (Some(Field::Note | Field::Plan), VK_UP | VK_DOWN) => self.caret_line(vk == VK_DOWN, shift),
             (Some(f), _) => {
                 let e = self.field(f);
                 let did = e.key(vk, ctrl, shift);
@@ -2349,6 +2408,8 @@ impl App {
             Field::Search => &mut self.query,
             Field::Note => &mut self.note,
             Field::Todo => &mut self.todo,
+            Field::Name => &mut self.plan_name,
+            Field::Plan => &mut self.plan_note,
         }
     }
 
@@ -2360,6 +2421,12 @@ impl App {
             }
             Field::Note => self.note_saved = false,
             Field::Todo => {}
+            Field::Name | Field::Plan => {
+                if let Some(p) = self.plan.and_then(|i| self.projects.get_mut(i)) {
+                    (p.name, p.note) = (self.plan_name.text(), self.plan_note.text());
+                    self.projects_saved = false;
+                }
+            }
         }
     }
 
@@ -2527,7 +2594,7 @@ mod dev {
             // Everything the newer pages show, for checking against the outside.
             "more" => {
                 let g = |g: &sys::Group| format!("{}|{:.1}|{}|{}|{}|{}", g.name, g.cpu * 100.0, g.mem, g.pids.iter().map(|p| p.0.to_string()).collect::<Vec<_>>().join(","), g.window, g.locked);
-                let mut v = vec![format!("toast={:?}", a.toast.as_ref().map(|t| if let Toast::Agent(n) = &t.0 { format!("{} {}", agents::headline(n), n.text) } else { "other".into() })), format!("picked={:?} sure={} note={:?}", a.tasks, a.sure.is_some(), a.task_note.as_ref().map(|n| &n.0)), format!("order={}", a.order.join("|")), format!("links={:?}", a.links), format!("voice={:?}|{}|{}|{}|{:?}|{}", a.voice.state, a.voice.ready, a.voice.text, a.voice.part, a.voice.problem, a.voice.lang), format!("update={:?}", a.update.state), format!("phone={:?}|{}|{:?}|{:?}|{}", a.phone.state, a.phone.url, a.phone.load, a.phone.problem, match &a.toast { Some((Toast::Phone(q), _)) => format!("ask {} {} {}", q.who, q.what, q.sure), Some((Toast::Got(w, v), _)) => format!("got {w} {v:?}"), Some((Toast::Link(w, l), _)) => format!("link {w} {l}"), Some((Toast::Say(_, s, _), _)) => format!("say {s}"), _ => String::new() }), format!("disk={}|{}|{}|{}|{}|{:?}", a.disk.now.at, a.disk.now.done, a.disk.now.sum, a.disk.now.used, a.disk.now.files, a.disk.note.as_ref().map(|n| &n.0))];
+                let mut v = vec![format!("toast={:?}", a.toast.as_ref().map(|t| if let Toast::Agent(n) = &t.0 { format!("{} {}", agents::headline(n), n.text) } else { "other".into() })), format!("picked={:?} sure={} note={:?}", a.tasks, a.sure.is_some(), a.task_note.as_ref().map(|n| &n.0)), format!("order={}", a.order.join("|")), format!("links={:?}", a.links), format!("voice={:?}|{}|{}|{}|{:?}|{}", a.voice.state, a.voice.ready, a.voice.text, a.voice.part, a.voice.problem, a.voice.lang), format!("plan={:?}|{:?}", a.plan, a.projects), format!("update={:?}", a.update.state), format!("phone={:?}|{}|{:?}|{:?}|{}", a.phone.state, a.phone.url, a.phone.load, a.phone.problem, match &a.toast { Some((Toast::Phone(q), _)) => format!("ask {} {} {}", q.who, q.what, q.sure), Some((Toast::Got(w, v), _)) => format!("got {w} {v:?}"), Some((Toast::Link(w, l), _)) => format!("link {w} {l}"), Some((Toast::Say(_, s, _), _)) => format!("say {s}"), _ => String::new() }), format!("disk={}|{}|{}|{}|{}|{:?}", a.disk.now.at, a.disk.now.done, a.disk.now.sum, a.disk.now.used, a.disk.now.files, a.disk.note.as_ref().map(|n| &n.0))];
                 v.extend(a.disk.now.rows.iter().map(|r| format!("row={}|{}", r.size, r.path)));
                 v.extend(a.agents.iter().map(|s| format!("agent={:?} unseen={} for={}", s.news, s.unseen, s.since.elapsed().as_secs())));
                 v.extend(a.hits.iter().map(|h| format!("hit={}|{}|{}", h.title, h.sub, h.note)));
@@ -2798,6 +2865,12 @@ pub fn run(first: Option<&str>) -> Result<()> {
             note_saved: true,
             todo: Edit::default(),
             todos,
+            projects: projects::read(&store::read("projects.txt")),
+            projects_saved: true,
+            plan: None,
+            plan_name: Edit::default(),
+            plan_note: Edit::lines(),
+            plan_sure: None,
             query: Edit::default(),
             hits: vec![],
             sel: 0,

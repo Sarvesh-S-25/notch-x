@@ -22,6 +22,7 @@ mod media;
 mod net;
 mod overlay;
 mod phone;
+mod projects;
 mod search;
 mod store;
 mod sys;
