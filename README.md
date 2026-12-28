@@ -3,7 +3,29 @@
 A small native notch for Windows, written in Rust. Rest the mouse at the top centre of the screen
 for 1.5 seconds and it comes down over whatever app is in front.
 
-**[Website and how-to video](https://notch-x-flame.vercel.app)**
+### [Download for Windows](https://github.com/Sarvesh-S-25/notch-x/releases/latest/download/Notch-Setup.exe)
+
+Free, for Windows 10 and 11. Or take the [version without an installer](https://github.com/Sarvesh-S-25/notch-x/releases/latest/download/Notch-portable.zip), or try it first on
+the [website](https://notch-x-flame.vercel.app), where you can click through its pages.
+
+![The Home page of the notch: the song that is playing, volume, brightness and a calendar](site/shots/home.webp)
+
+## See it in use
+
+[![The how-to video: rest your mouse at the top](site/poster.jpg)](https://notch-x-flame.vercel.app/#video)
+
+[Watch the how-to video](https://notch-x-flame.vercel.app/#video) (86 seconds), or
+[download it](https://github.com/Sarvesh-S-25/notch-x/releases/download/v1.1.0/How-to-use-Notch.mp4).
+
+| Projects | Shelf |
+| --- | --- |
+| ![Blocks with a status symbol for each project](site/shots/projects.webp) | ![Three photos waiting on the shelf](site/shots/shelf.webp) |
+| **Search** | **Phone** |
+| ![Search working out 18% of 2400](site/shots/search.webp) | ![A code to scan with the phone](site/shots/phone.webp) |
+| **AI agents** | **Tools** |
+| ![Claude Code and Codex at work](site/shots/agents.webp) | ![Screenshot, copy text, pick colour, draw, record](site/shots/tools.webp) |
+
+The names, files and messages in the pictures are examples.
 
 ## Install
 
