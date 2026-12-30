@@ -80,7 +80,6 @@ fn month_shape(y: i32, m: i32) -> (i32, i32) {
 }
 
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 impl App {
     pub fn accent(&self) -> Color {
@@ -149,6 +148,9 @@ impl App {
             self.audio = crate::audio::Audio::new(self.set.hud.then_some(self.hwnd));
         }
         let peak = if on { self.audio.as_ref().map_or(0.4, |a| a.peak()) } else { 0.0 };
+        // For pictures of it: bars without a sound.
+        #[cfg(feature = "dev")]
+        let peak = if std::env::var_os("NOTCH_LOUD").is_some() { 0.4 } else { peak };
         self.level += (peak.sqrt() - self.level) * 0.45;
         let t = self.now.duration_since(self.blink).as_secs_f32();
         for i in 0..5 {
@@ -208,31 +210,46 @@ impl App {
             self.busy = true;
         }
         cv.clip = old;
-        let r = (h * 0.5).min(if self.mode == Mode::Open || h > 90.0 { 28.0 } else { 20.0 });
+        let free = (self.gap.x / crate::app::FLOAT).clamp(0.0, 1.0);
+        let r = (h * 0.5).min(if self.mode == Mode::Open || h > 90.0 { 28.0 } else { 20.0 + 8.0 * free });
         let ear = (h * 0.4).min(if h > 60.0 { 13.0 } else { 9.0 });
         cv.ox = 0.0;
-        cv.notch_shape(left, w, h, r, ear, body, smooth((h - 30.0) / 90.0) * 0.42);
+        cv.notch_shape(left, w, h, r, ear, body, smooth((h - 30.0) / 90.0) * 0.42 * (1.0 - free), free);
     }
 
     // ---- small states ----
 
-    fn pill(&mut self, cv: &mut Canvas, w: f32, _h: f32) {
+    /// The song: only its cover and the bars when small (k = 0), with its name when big (k = 1).
+    fn song(&mut self, cv: &mut Canvas, w: f32, cy: f32, k: f32) {
+        let Some(m) = self.media.clone() else { return };
         let t = self.text.clone();
-        let h = self.h.to.min(62.0);
+        let (side, x) = (18.0 + 18.0 * k, 8.0 + 4.0 * k);
+        match &m.art {
+            Some(a) => cv.img(a, x, cy - side / 2.0, side, side, 5.0 + 3.0 * k),
+            None => t.icon(cv, '\u{E8D6}', x + side / 2.0, cy, 13.0 + 5.0 * k, WHITE),
+        }
+        let al = cv.alpha;
+        if k > 0.02 {
+            cv.alpha = al * k;
+            let room = (w - 112.0).max(1.0);
+            t.left(cv, &m.title, 60.0, cy - 8.5, st(13.5, SEMI).max(room), WHITE);
+            t.left(cv, &m.artist, 60.0, cy + 9.0, st(12.0, REG).max(room), DIM);
+            cv.alpha = al;
+        }
+        let c = self.tint();
+        self.wave(cv, w - 35.0 - 5.0 * k, cy, 14.0 + 6.0 * k, c);
+    }
+
+    fn pill(&mut self, cv: &mut Canvas, w: f32, now: f32) {
+        let t = self.text.clone();
+        let small = self.mode == Mode::Pill && (self.toast.is_none() || matches!(self.toast, Some((Toast::Track, _))));
+        // The small ones sit in the middle of whatever height there is just now.
+        let h = if small { now } else { self.pill_height().min(62.0) };
         let cy = h / 2.0;
         self.zones.push(Zone { id: Id::Body, r: [0.0, 0.0, w, h] });
         match self.toast.as_ref().map(|t| t.0.clone()) {
             Some(Toast::Track) => {
-                if let Some(m) = self.media.clone() {
-                    match &m.art {
-                        Some(a) => cv.img(a, 12.0, 9.0, 36.0, 36.0, 8.0),
-                        None => t.icon(cv, '\u{E8D6}', 30.0, cy, 18.0, WHITE),
-                    }
-                    t.left(cv, &m.title, 60.0, cy - 8.5, st(13.5, SEMI).max(w - 112.0), WHITE);
-                    t.left(cv, &m.artist, 60.0, cy + 9.0, st(12.0, REG).max(w - 112.0), DIM);
-                    let c = self.tint();
-                    self.wave(cv, w - 40.0, cy, 20.0, c);
-                }
+                self.song(cv, w, cy, smooth((h - 32.0) / 20.0));
             }
             Some(Toast::Volume) => {
                 let (v, mute) = self.audio.as_ref().map_or((0.0, false), |a| a.get());
@@ -348,44 +365,34 @@ impl App {
             }
             None if self.recording.is_some() => {
                 let s = self.recording.unwrap().elapsed().as_secs() as u32;
-                cv.rrect(18.0, cy - 5.0, 10.0, 10.0, 5.0, if s % 2 == 0 { RED } else { with_a(RED, 0.5) });
-                t.left(cv, &clock(s), 38.0, cy, st(13.5, SEMI).tnum(), WHITE);
-                let v = self.hot(cv, Id::Tool(9), w - 66.0, cy - 12.0, 54.0, 24.0);
-                cv.rrect(w - 66.0, cy - 12.0, 54.0, 24.0, 12.0, mix(0x40ff453a, 0x90ff453a, v));
-                t.mid(cv, "Stop", w - 39.0, cy, st(12.0, SEMI), WHITE);
+                cv.rrect(13.0, cy - 4.5, 9.0, 9.0, 4.5, if s % 2 == 0 { RED } else { with_a(RED, 0.5) });
+                t.left(cv, &clock(s), 30.0, cy, st(12.5, SEMI).tnum(), WHITE);
+                let v = self.hot(cv, Id::Tool(9), w - 54.0, cy - 10.0, 49.0, 20.0);
+                cv.rrect(w - 54.0, cy - 10.0, 49.0, 20.0, 10.0, mix(0x40ff453a, 0x90ff453a, v));
+                t.mid(cv, "Stop", w - 29.5, cy, st(11.5, SEMI), WHITE);
                 self.again(250, [0.0, 0.0, w, h]);
             }
             None if self.phone.load.is_some() => {
-                let (p, name) = self.phone.load.clone().unwrap();
+                let p = self.phone.load.as_ref().unwrap().0;
                 let a = self.accent();
-                cv.ring(24.0, cy, 8.0, 3.0, 0.0, 1.0, 0x30ffffff);
-                cv.ring(24.0, cy, 8.0, 3.0, 0.0, p, a);
-                t.left(cv, &name, 42.0, cy, st(12.5, SEMI).max(w - 102.0), WHITE);
-                t.right(cv, &format!("{:.0}%", p * 100.0), w - 18.0, cy, st(12.5, SEMI).tnum(), DIM);
+                cv.ring(17.0, cy, 7.0, 2.6, 0.0, 1.0, 0x30ffffff);
+                cv.ring(17.0, cy, 7.0, 2.6, 0.0, p, a);
+                t.right(cv, &format!("{:.0}%", p * 100.0), w - 13.0, cy, st(12.5, SEMI).tnum(), WHITE);
             }
             None if self.timer.end.is_some() => {
                 let left = self.timer.left().as_secs_f32();
                 let c = self.accent();
-                cv.ring(24.0, cy, 8.0, 3.0, 0.0, 1.0, 0x30ffffff);
-                cv.ring(24.0, cy, 8.0, 3.0, 0.0, left / self.timer.total.max(1) as f32, c);
-                t.right(cv, &clock(left.ceil() as u32), w - 18.0, cy, st(14.0, SEMI).tnum(), WHITE);
+                cv.ring(17.0, cy, 7.0, 2.6, 0.0, 1.0, 0x30ffffff);
+                cv.ring(17.0, cy, 7.0, 2.6, 0.0, left / self.timer.total.max(1) as f32, c);
+                t.right(cv, &clock(left.ceil() as u32), w - 13.0, cy, st(12.5, SEMI).tnum(), WHITE);
                 self.again(200, [0.0, 0.0, w, h]);
             }
-            None => match self.media.clone().filter(|m| m.playing) {
-                Some(m) => {
-                    if let Some(a) = &m.art {
-                        cv.img(a, 10.0, 6.0, 22.0, 22.0, 6.0);
-                    }
-                    t.left(cv, &m.title, 42.0, cy, st(12.5, SEMI).max(w - 92.0), WHITE);
-                    let c = self.tint();
-                    self.wave(cv, w - 38.0, cy, 16.0, c);
-                }
-                None => {
-                    let n = util::now_local();
-                    t.mid(cv, &format!("{} {}  {:02}:{:02}", DAYS[n.wDayOfWeek as usize % 7], n.wDay, n.wHour, n.wMinute), w / 2.0, cy, st(13.0, SEMI).tnum(), WHITE);
-                    self.again(5000, [0.0, 0.0, w, h]);
-                }
-            },
+            None if self.media.as_ref().is_some_and(|m| m.playing) => {
+                let k = if self.mode == Mode::Pill { smooth((h - 32.0) / 20.0) } else { 0.0 };
+                self.song(cv, w, cy, k);
+            }
+            // Nothing going on: plain black, as on the phone.
+            None => {}
         }
     }
 
@@ -415,6 +422,7 @@ impl App {
             Page::Search => self.search_page(cv),
             Page::Agents => self.agents_page(cv),
             Page::Disk => self.disk_page(cv),
+            Page::Files => self.files_page(cv),
             Page::Voice => self.voice_page(cv),
             Page::Phone => self.phone_page(cv),
         }
@@ -426,8 +434,8 @@ impl App {
         let t = self.text.clone();
         cv.rrect(self.tab_x.x, 8.0, 34.0, 28.0, 10.0, with_a(0x2affffff, ((self.tab_x.x + 40.0) / 40.0).clamp(0.0, 1.0)));
         for (i, (p, g, name)) in TABS.into_iter().enumerate() {
-            let x = 14.0 + i as f32 * 38.0;
-            let h = self.hot(cv, Id::Tab(p), x, 6.0, 36.0, 32.0);
+            let x = 14.0 + i as f32 * TAB;
+            let h = self.hot(cv, Id::Tab(p), x, 6.0, TAB, 32.0);
             let on = self.page == p || (p == Page::System && self.page == Page::Disk);
             t.icon(cv, g, x + 17.0, 22.0, 15.5, if on { WHITE } else { mix(DIM, WHITE, h) });
             if p == Page::Shelf && !self.shelf.is_empty() {
@@ -1441,6 +1449,82 @@ impl App {
         }
     }
 
+    /// A small file explorer.
+    fn files_page(&mut self, cv: &mut Canvas) {
+        let t = self.text.clone();
+        let a = self.accent();
+        let (y0, vh, rh) = (84.0, 236.0, 29.5);
+        let at = self.files.at.clone();
+        let mut x = 16.0;
+        if !at.is_empty() {
+            let v = self.hot(cv, Id::FileUp, 16.0, 48.0, 30.0, 26.0);
+            cv.rrect(16.0, 48.0, 30.0, 26.0, 13.0, mix(0x1cffffff, 0x38ffffff, v));
+            t.icon(cv, '\u{E76B}', 31.0, 61.0, 10.0, WHITE);
+            x = 56.0;
+        }
+        let bx = 624.0 - t.size(cv, "Open in Explorer", st(12.0, SEMI)).0 - 24.0;
+        self.chip(cv, Id::FileOpen, "Open in Explorer", bx, 48.0, 26.0, false);
+        let (n, all) = (self.files.rows.len(), self.files.all);
+        let say = match (n, all) {
+            _ if at.is_empty() || !self.files.done => String::new(),
+            (n, all) if all > n => format!("first {n} of {all}"),
+            (1, _) => "1 item".into(),
+            (n, _) => format!("{n} items"),
+        };
+        let w = t.right(cv, &say, bx - 12.0, 61.0, st(12.0, REG).tnum(), DIM);
+        let w0 = t.left(cv, &crate::files::title(&at), x, 61.0, st(14.0, SEMI).max(220.0), WHITE);
+        if at.len() > 3 {
+            t.left(cv, &at, x + 10.0 + w0, 61.0, st(11.5, REG).max((bx - x - 34.0 - w - w0).max(1.0)), FAINT);
+        }
+        self.scroll_max = (n as f32 * rh - vh).max(0.0);
+        self.scroll.to = self.scroll.to.min(self.scroll_max);
+        let old = cv.push_clip(16.0, y0, 608.0, vh);
+        self.view = Some([16.0, y0, 608.0, vh]);
+        let rows = std::mem::take(&mut self.files.rows);
+        for (i, r) in rows.iter().enumerate() {
+            let y = y0 + i as f32 * rh - self.scroll.x;
+            if y + rh < y0 || y > y0 + vh {
+                continue;
+            }
+            let cy = y + (rh - 1.5) / 2.0;
+            let v = self.hot(cv, Id::FileRow(i), 16.0, y, 608.0, rh - 1.0);
+            cv.rrect(16.0, y, 608.0, rh - 2.0, 8.0, with_a(0x1cffffff, v));
+            let drive = at.is_empty() && r.name.len() == 3;
+            t.icon(cv, if drive { '\u{EDA2}' } else if r.dir { '\u{E8B7}' } else { '\u{E7C3}' }, 34.0, cy, 13.0, if r.dir { a } else { DIM });
+            let mut right = 612.0;
+            if !r.dir {
+                right -= t.right(cv, &util::bytes_label(r.size), right, cy, st(12.0, REG).tnum(), DIM).max(56.0) + 8.0;
+            }
+            if !at.is_empty() {
+                let kept = !self.shelf.is_empty() && self.shelf.contains(&format!("{}\\{}", at.trim_end_matches('\\'), r.name));
+                for (id, g, show) in [(Id::FileKeep(i), if kept { '\u{E73E}' } else { '\u{E710}' }, if kept { 1.0 } else { v }), (Id::FileShow(i), '\u{E838}', v)] {
+                    // Under the mouse these are the row's own, so the row must not go dark.
+                    let k = self.hover.get(&id).copied().unwrap_or(0.0);
+                    let show = show.max(k);
+                    if show > 0.02 {
+                        self.hot(cv, id, right - 28.0, y + 1.0, 28.0, rh - 3.0);
+                        t.icon(cv, g, right - 14.0, cy, 12.0, with_a(if kept && id == Id::FileKeep(i) { a } else { mix(DIM, WHITE, k) }, show));
+                    }
+                    right -= 28.0;
+                }
+            }
+            t.left(cv, &if at.is_empty() { crate::files::title(&r.name) } else { r.name.clone() }, 54.0, cy, st(12.5, SEMI).max(right - 64.0), WHITE);
+        }
+        self.files.rows = rows;
+        cv.clip = old;
+        self.view = None;
+        if n == 0 {
+            // A folder is usually there before anybody could read this.
+            let wait = !self.files.done;
+            if !wait || self.files.asked.is_some_and(|t| t.elapsed().as_millis() > 300) {
+                t.mid(cv, if wait { "One moment…" } else if self.files.shut { "Windows doesn't let anyone in here" } else { "Nothing in here" }, 320.0, y0 + 90.0, st(12.5, REG), DIM);
+            } else {
+                self.again(320, [16.0, y0, 608.0, vh]);
+            }
+        }
+        self.scrollbar(cv, WIDTH - 13.0, y0, vh);
+    }
+
     /// Apps with all their processes added up. Pick some, then close or end them.
     fn task_card(&mut self, cv: &mut Canvas) {
         let t = self.text.clone();
@@ -1688,9 +1772,9 @@ impl App {
         t.right(cv, &format!("{:.1} s", self.set.dwell_ms as f32 / 1000.0), 622.0, 56.0, st(12.5, SEMI).tnum(), a);
         let f = (self.set.dwell_ms as f32 - 200.0) / 2800.0;
         self.slider(cv, Id::Dwell, x, 78.0, 344.0, f, a);
-        t.left(cv, "When closed, show", x, 110.0, st(12.5, SEMI), WHITE);
-        let mut cx = 402.0;
-        for (i, s) in ["Nothing", "Timers", "Always"].into_iter().enumerate() {
+        t.left(cv, "Small notch when closed", x, 110.0, st(12.5, SEMI), WHITE);
+        let mut cx = 442.0;
+        for (i, s) in ["Off", "If busy", "Always"].into_iter().enumerate() {
             cx += self.chip(cv, Id::PillMode(i as u8), s, cx, 97.0, 26.0, self.set.pill == i as u8) + 5.0;
         }
         t.left(cv, "Theme", x, 145.0, st(12.5, SEMI), WHITE);
@@ -2243,6 +2327,42 @@ impl App {
             Id::DiskOpen => {
                 util::open(&self.disk.now.at);
                 self.close();
+            }
+            Id::FileUp => {
+                if self.files.up() {
+                    self.scroll = Spring::at(0.0);
+                }
+            }
+            Id::FileOpen => {
+                util::open(if self.files.at.is_empty() { "shell:MyComputerFolder" } else { &self.files.at });
+                self.close();
+            }
+            Id::FileRow(i) | Id::FileShow(i) | Id::FileKeep(i) => {
+                let (Some(p), Some(r)) = (self.files.path(i), self.files.rows.get(i)) else { return };
+                match id {
+                    Id::FileKeep(_) if self.shelf.contains(&p) => {
+                        self.shelf.retain(|f| *f != p);
+                        self.save_shelf();
+                    }
+                    Id::FileKeep(_) => {
+                        // The list stays where it is.
+                        let at = self.scroll;
+                        self.shelve(vec![p]);
+                        self.scroll = at;
+                    }
+                    Id::FileShow(_) => {
+                        util::reveal(&p);
+                        self.close();
+                    }
+                    _ if r.dir => {
+                        self.files.look(&p);
+                        self.scroll = Spring::at(0.0);
+                    }
+                    _ => {
+                        util::open_file(&p);
+                        self.close();
+                    }
+                }
             }
             Id::DiskRow(i) | Id::DiskShow(i) | Id::DiskBin(i) => {
                 let Some(r) = self.disk.now.rows.get(i).cloned() else { return };

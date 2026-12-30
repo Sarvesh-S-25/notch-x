@@ -47,6 +47,11 @@ pub const WIDTH: f32 = 640.0;
 const PAD: f32 = 30.0;
 /// Half the width of the strip at the top edge that wakes the notch.
 const REACH: f32 = 130.0;
+/// How far below the edge the small notch floats, and how high it is when nothing is said.
+pub const FLOAT: f32 = 6.0;
+pub const REST: f32 = 28.0;
+/// Between two symbols in the top bar.
+pub const TAB: f32 = 34.0;
 /// Height of a search result.
 pub const ROW: f32 = 40.0;
 /// Where the results begin on the search page, and how high a line of an answer is.
@@ -81,11 +86,13 @@ pub enum Page {
     Disk,
     Voice,
     Phone,
+    Files,
 }
 
-pub const TABS: [(Page, char, &str); 9] = [
+pub const TABS: [(Page, char, &str); 10] = [
     (Page::Home, '\u{E80F}', "Home"),
-    (Page::Shelf, '\u{E8B7}', "Shelf"),
+    (Page::Shelf, '\u{E7B8}', "Shelf"),
+    (Page::Files, '\u{EC50}', "Files"),
     (Page::Tools, '\u{E90F}', "Tools"),
     (Page::Clip, '\u{F0E3}', "Clipboard"),
     (Page::Timer, '\u{E916}', "Timer"),
@@ -178,6 +185,11 @@ pub enum Id {
     DiskBin(usize),
     DiskUp,
     DiskOpen,
+    FileRow(usize),
+    FileShow(usize),
+    FileKeep(usize),
+    FileUp,
+    FileOpen,
     AgentAsk(usize),
     Asker,
     ChatCopy,
@@ -307,6 +319,14 @@ pub struct App {
     warm: bool,
     pub w: Spring,
     pub h: Spring,
+    /// Distance from the top edge of the screen.
+    pub gap: Spring,
+    /// The mouse is on the small notch, which grows a little to say so.
+    pub over: bool,
+    /// Something was open or shown, and its memory hasn't been given back yet.
+    heavy: bool,
+    /// Out of the way of a screenshot since then.
+    away: Option<Instant>,
     pub tab_x: Spring,
     pub pinned: bool,
     pub toast: Option<(Toast, Instant)>,
@@ -395,6 +415,7 @@ pub struct App {
     pub copied: Option<Instant>,
     pub found: Vec<Hit>,
     pub disk: crate::disk::Disk,
+    pub files: crate::files::Files,
     /// Where something was just copied.
     pub flash: Option<((f32, f32), Instant)>,
     pub voice: crate::voice::Voice,
@@ -504,6 +525,7 @@ impl App {
             Page::Agents => 134.0 + self.agents.len().clamp(1, 4) as f32 * 52.0,
             Page::Settings => 427.0,
             Page::Disk => 392.0,
+            Page::Files => 332.0,
             Page::Voice => 268.0,
             Page::Phone => 244.0,
             Page::Search => LIST + if self.look == Look::Ask { self.chat_height() } else if self.hits.is_empty() { 34.0 } else { self.hits.len().min(6) as f32 * ROW + 6.0 },
@@ -523,12 +545,11 @@ impl App {
                 let cv = Canvas::new(std::ptr::null_mut(), 0, 0, self.scale);
                 (self.text.size(&cv, s, crate::text::st(13.5, crate::text::SEMI)).0 + 84.0).clamp(150.0, 520.0)
             }
-            None if self.recording.is_some() => 170.0,
+            None if self.recording.is_some() => 158.0,
             None if self.voice.busy() => 440.0,
-            None if self.phone.load.is_some() => 300.0,
-            None if self.timer.end.is_some() => 136.0,
-            None if self.media.as_ref().is_some_and(|m| m.playing) => 240.0,
-            None => 150.0,
+            None if self.phone.load.is_some() || self.timer.end.is_some() => 150.0,
+            None if self.media.as_ref().is_some_and(|m| m.playing) => 160.0,
+            None => 100.0,
         }
     }
 
@@ -542,7 +563,7 @@ impl App {
         self.text.lines(&q.what, crate::text::st(12.5, crate::text::REG).wrap(ASK_WIDTH - 80.0, 90_000.0), self.scale)
     }
 
-    fn pill_height(&self) -> f32 {
+    pub fn pill_height(&self) -> f32 {
         match self.toast.as_ref().map(|t| &t.0) {
             Some(Toast::Shot(_) | Toast::Got(..)) => 62.0,
             Some(Toast::Link(..)) => 54.0,
@@ -550,18 +571,22 @@ impl App {
             Some(Toast::Agent(n)) if n.reply != 0 => 78.0 + self.asked(n).len() as f32 * 17.0,
             Some(Toast::Track | Toast::Alarm(_) | Toast::Agent(_) | Toast::Answer(_)) => 54.0,
             None if self.voice.busy() && self.recording.is_none() => 42.0,
+            None => REST,
             _ => 34.0,
         }
     }
 
     pub fn retarget(&mut self) {
         let (w, h) = match self.mode {
-            Mode::Hidden => (170.0, 0.0),
+            Mode::Hidden => (100.0, 0.0),
             Mode::Hint => (170.0, 5.0),
+            Mode::Pill if self.over => (self.pill_width() + 10.0, self.pill_height() + 3.0),
             Mode::Pill => (self.pill_width(), self.pill_height()),
             Mode::Open => (WIDTH, self.open_height(self.page)),
         };
-        if self.w.to != w || self.h.to != h {
+        let gap = if self.mode == Mode::Pill { FLOAT } else { 0.0 };
+        if self.w.to != w || self.h.to != h || self.gap.to != gap {
+            self.gap.to = gap;
             self.w.to = w;
             self.h.to = h;
             self.touch();
@@ -577,14 +602,36 @@ impl App {
         match self.set.pill {
             // Stopping a recording must always be possible.
             _ if self.recording.is_some() || self.voice.busy() => Mode::Pill,
+            _ if self.aside() => Mode::Hidden,
             1 | 2 if self.phone.load.is_some() && !self.quiet() => Mode::Pill,
             1 if busy && !self.quiet() => Mode::Pill,
             2 if !self.quiet() => Mode::Pill,
             _ => Mode::Hidden,
         }
     }
+    /// A screenshot is being taken or somebody draws on the screen: the notch has no place there.
+    fn aside(&self) -> bool {
+        self.away.is_some_and(|t| t.elapsed().as_millis() < 1200 || unsafe { FindWindowW(w!("NotchOverlay"), None).is_ok() || FindWindowW(w!("NotchDraw"), None).is_ok() })
+    }
     fn quiet(&self) -> bool {
         self.set.quiet_fullscreen && sys::fullscreen()
+    }
+
+    /// Comes down on whichever screen the mouse is on. Nothing changes if it is there already.
+    fn place(&mut self) {
+        let (r, s) = crate::overlay::monitor_at_cursor();
+        let to = ((r.left + r.right) / 2, r.top);
+        if to != self.origin || s != self.scale || self.mode == Mode::Hidden {
+            self.h = Spring::at(0.0);
+            self.w = Spring::at(100.0);
+            self.gap = Spring::at(0.0);
+        }
+        self.origin = to;
+        if s != self.scale {
+            self.scale = s;
+            self.text.forget();
+            self.pics.clear();
+        }
     }
 
     fn set_mode(&mut self, m: Mode) {
@@ -593,16 +640,7 @@ impl App {
             return;
         }
         if self.mode == Mode::Hidden {
-            // Come down on whichever screen the mouse is on.
-            let (r, s) = crate::overlay::monitor_at_cursor();
-            self.origin = ((r.left + r.right) / 2, r.top);
-            if s != self.scale {
-                self.scale = s;
-                self.text.forget();
-                self.pics.clear();
-            }
-            self.h = Spring::at(0.0);
-            self.w = Spring::at(170.0);
+            self.place();
             self.last_frame = Instant::now();
             unsafe {
                 let _ = KillTimer(Some(self.hwnd), T_TRIM);
@@ -610,6 +648,8 @@ impl App {
         }
         self.mode = m;
         self.left_at = None;
+        self.over = false;
+        self.heavy |= m == Mode::Open;
         if !matches!(m, Mode::Hint | Mode::Open) {
             self.warm = false;
         }
@@ -659,7 +699,7 @@ impl App {
 
     pub fn tab_at(&self, p: Page) -> f32 {
         let p = if p == Page::Disk { Page::System } else { p };
-        TABS.iter().position(|t| t.0 == p).map_or(-60.0, |i| 14.0 + i as f32 * 38.0)
+        TABS.iter().position(|t| t.0 == p).map_or(-60.0, |i| 14.0 + i as f32 * TAB)
     }
 
     pub fn go(&mut self, p: Page) {
@@ -711,6 +751,9 @@ impl App {
         }
         if self.page == Page::Disk {
             self.disk.leave();
+        }
+        if self.page == Page::Files {
+            self.files.leave();
         }
         if self.page == Page::System {
             self.mixer.clear();
@@ -766,6 +809,10 @@ impl App {
                 self.voice_lines();
             }
             Page::Phone => self.phone.look(),
+            Page::Files => {
+                let at = std::mem::take(&mut self.files.at);
+                self.files.look(&at);
+            }
             Page::Disk => {
                 let c = std::env::var("SystemDrive").unwrap_or("C:".into());
                 self.disk.look(&(c + "\\"));
@@ -842,6 +889,8 @@ impl App {
             return;
         }
         self.toast = Some((t, Instant::now()));
+        self.over = false;
+        self.heavy = true;
         if self.mode != Mode::Open {
             self.set_mode(Mode::Pill);
         }
@@ -879,13 +928,16 @@ impl App {
         if self.set.update && self.update.due() {
             self.update.look();
         }
-        if self.set.update && self.mode == Mode::Hidden && self.nothing_to_lose() && self.update.may_run() {
+        if self.set.update && matches!(self.mode, Mode::Hidden | Mode::Pill) && self.nothing_to_lose() && self.update.may_run() {
             self.update.run();
         }
         if self.phone.lost() {
             let m = if self.mode == Mode::Open { Mode::Open } else { self.rest() };
             self.set_mode(m);
             self.touch();
+        }
+        if self.away.is_some() && !self.aside() {
+            self.away = None;
         }
         let Some((p, down)) = cursor() else { return };
         let now = Instant::now();
@@ -906,10 +958,11 @@ impl App {
             }
             self.toast = None;
         }
-        self.mouse = ((p.x - self.origin.0) as f32 / self.scale + self.w.x * 0.5, (p.y - self.origin.1) as f32 / self.scale);
+        self.mouse = ((p.x - self.origin.0) as f32 / self.scale + self.w.x * 0.5, (p.y - self.origin.1) as f32 / self.scale - self.gap.x);
+        let at_edge = self.mode != Mode::Open && edge(REACH);
         match self.mode {
             Mode::Hidden | Mode::Hint => {
-                if edge(REACH) && !(down && moving_window()) {
+                if at_edge && !(down && moving_window()) {
                     let t = *self.dwell.get_or_insert(now);
                     let need = if down { 260 } else { self.set.dwell_ms as u128 };
                     let gone = t.elapsed().as_millis();
@@ -934,7 +987,13 @@ impl App {
             }
             Mode::Pill => {
                 let grab = matches!(self.toast, Some((Toast::Shot(_) | Toast::Got(..), _))) && down;
-                if self.inside(0.0) && !grab {
+                let inside = self.inside(0.0);
+                let over = inside && self.toast.is_none() && !self.voice.busy();
+                if over != self.over {
+                    self.over = over;
+                    self.retarget();
+                }
+                if inside && !grab {
                     let t = *self.dwell.get_or_insert(now);
                     // A picture to drag stays put longer before the panel takes over.
                     let need = match self.toast {
@@ -945,7 +1004,8 @@ impl App {
                         // A question is there to be read and answered; news to be clicked on.
                         Some((Toast::Agent(ref n), _)) if n.reply != 0 => u128::MAX,
                         Some((Toast::Agent(_) | Toast::Answer(_), _)) => 2500,
-                        _ => 320,
+                        // Long enough to pass over it on the way to something else.
+                        _ => self.set.dwell_ms.min(700) as u128,
                     };
                     if t.elapsed().as_millis() > need && self.press.is_none() && !(down && moving_window()) {
                         self.dwell = None;
@@ -958,6 +1018,14 @@ impl App {
                             Some((Toast::Answer(_), _)) => return self.run("ask"),
                             _ => self.home_page(),
                         };
+                        self.open(p);
+                    }
+                } else if at_edge && self.toast.is_none() && self.press.is_none() && !(down && moving_window()) {
+                    // Beside the small notch, or on another screen, the edge works as it always does.
+                    if self.dwell.get_or_insert(now).elapsed().as_millis() >= if down { 260 } else { self.set.dwell_ms as u128 } {
+                        self.dwell = None;
+                        self.place();
+                        let p = if down { Page::Shelf } else { self.home_page() };
                         self.open(p);
                     }
                 } else {
@@ -1046,6 +1114,7 @@ impl App {
         let (resp, damp) = if opening { (0.34, 0.80) } else { (0.28, 0.98) };
         let mut moving = self.w.step(dt, resp, damp);
         moving |= self.h.step(dt, resp, damp);
+        moving |= self.gap.step(dt, resp, 1.0);
         self.slide.pull(dt, 0.30, 1.0);
         moving |= self.tab_x.step(dt, 0.30, 0.82);
         moving |= self.scroll.step(dt, 0.24, 1.0);
@@ -1116,12 +1185,15 @@ impl App {
         } else {
             self.ambient.map(|(ms, _)| self.now + Duration::from_millis(ms as u64))
         };
+        if self.heavy && self.mode == Mode::Pill && !moving && self.toast.is_none() {
+            self.lighten();
+        }
     }
 
     fn present(&self, d: &Dib, r: RECT) {
         unsafe {
             let size = SIZE { cx: d.w, cy: d.h };
-            let dst = POINT { x: self.origin.0 - d.w / 2, y: self.origin.1 };
+            let dst = POINT { x: self.origin.0 - d.w / 2, y: self.origin.1 + (self.gap.x * self.scale).round() as i32 };
             let src = POINT::default();
             let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
             let u = UPDATELAYEREDWINDOWINFO { cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32, pptDst: &dst, psize: &size, hdcSrc: d.dc, pptSrc: &src, pblend: &bf, dwFlags: ULW_ALPHA, prcDirty: &r, ..Default::default() };
@@ -1149,6 +1221,24 @@ impl App {
         self.ambient = None;
         self.dib = Some(d);
         self.full = true;
+    }
+
+    /// Small again, but still there: what the panel or a message needed can go.
+    /// The picture on the screen stays; Windows keeps its own copy of it.
+    fn lighten(&mut self) {
+        self.heavy = false;
+        self.dib = None;
+        self.pics = HashMap::new();
+        self.mixer = vec![];
+        self.load.apps = vec![];
+        self.text.forget();
+        if !self.set.hud && !self.media.as_ref().is_some_and(|m| m.playing) {
+            self.audio = None;
+        }
+        sys::tidy();
+        unsafe {
+            SetCoalescableTimer(Some(self.hwnd), T_TRIM, 1500, None, 500);
+        }
     }
 
     /// Out of sight: give everything back.
@@ -1324,6 +1414,13 @@ impl App {
 
     /// Shows a shelf file in its folder. Everything else that can be read can be copied.
     fn right_click(&mut self) {
+        if self.mode == Mode::Pill && self.toast.is_none() && !self.voice.busy() {
+            // Held, so the panel doesn't come down behind the menu.
+            self.press = Some((Id::Body, self.mouse));
+            self.tray_menu();
+            self.press = None;
+            return;
+        }
         let (x, y) = self.mouse;
         let id = self.zone(x, y).map(|z| z.id);
         if let Some(Id::Tile(i)) = id {
@@ -1348,6 +1445,7 @@ impl App {
                 return self.say_copied();
             }
             (Some(Id::DiskRow(i)), _) => self.disk.now.rows.get(i).map(|r| r.path.clone()),
+            (Some(Id::FileRow(i)), _) => self.files.path(i),
             (Some(Id::Hit(i)), _) => self.hits.get(i).and_then(|h| match &h.act {
                 search::Act::Open(p) if p.get(1..3) == Some(":\\") => Some(p.clone()),
                 search::Act::Copy(s) => Some(s.clone()),
@@ -1581,7 +1679,10 @@ impl App {
         if self.recording.is_none() {
             self.mode = Mode::Hidden;
             self.h = Spring::at(0.0);
-            self.w = Spring::at(170.0);
+            self.w = Spring::at(100.0);
+            self.gap = Spring::at(0.0);
+            self.over = false;
+            self.away = Some(Instant::now());
             self.sleep();
             self.pace();
             unsafe {
@@ -1793,6 +1894,7 @@ impl App {
                     "projects" => Page::Projects,
                     "system" => Page::System,
                     "disk" => Page::Disk,
+                    "explorer" => Page::Files,
                     "voice" => Page::Voice,
                     "phone" => Page::Phone,
                     "agents" => Page::Agents,
@@ -2179,6 +2281,11 @@ impl App {
                 self.touch();
                 return on;
             }
+            Say::Listed => {
+                if self.page == Page::Files && self.mode == Mode::Open {
+                    self.files.told(&s);
+                }
+            }
             Say::Binned => self.disk.gone(&s),
             Say::Voice => return self.voice_news(&s),
             Say::Phone => return self.phone_news(&s),
@@ -2257,6 +2364,7 @@ impl App {
                         Some((Toast::Got(_, v), _)) if self.mode == Mode::Pill => Some(v.clone()),
                         _ => None,
                     },
+                    Id::FileRow(i) => self.files.path(i).filter(|_| !self.files.at.is_empty()).map(|f| vec![f]),
                     Id::Clip(i) => match self.clips.items.get(i).map(|c| &c.what) {
                         Some(What::Image(p)) => Some(vec![p.clone()]),
                         Some(What::Files(f)) => Some(f.clone()),
@@ -2298,6 +2406,11 @@ impl App {
         }
         self.picked.clear();
         self.offers.clear();
+        if self.mode == Mode::Open && self.page == Page::Files {
+            // It may have been moved out of here.
+            let at = std::mem::take(&mut self.files.at);
+            self.files.look(&at);
+        }
         self.retarget();
         self.touch();
     }
@@ -2507,19 +2620,30 @@ impl App {
             let auto = if sys::autostart() { MF_CHECKED } else { Default::default() };
             let _ = AppendMenuW(m, MF_STRING, 1, w!("Open"));
             let _ = AppendMenuW(m, MF_STRING, 2, w!("Settings"));
+            let small = if self.set.pill == 2 { MF_CHECKED } else { Default::default() };
+            let _ = AppendMenuW(m, MF_STRING | small, 5, w!("Always show the small notch"));
             let _ = AppendMenuW(m, MF_STRING | auto, 3, w!("Start with Windows"));
             let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(m, MF_STRING, 4, w!("Quit"));
             let mut p = POINT::default();
             let _ = GetCursorPos(&mut p);
+            let front = GetForegroundWindow();
             let _ = SetForegroundWindow(self.hwnd);
             let c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, None, self.hwnd, None).0;
             let _ = DestroyMenu(m);
+            if !front.is_invalid() && front != self.hwnd {
+                let _ = SetForegroundWindow(front);
+            }
             match c {
                 1 => self.run("open"),
                 2 => self.run("page settings"),
                 3 => sys::set_autostart(!sys::autostart()),
                 4 => self.run("quit"),
+                // Off still leaves timers and transfers something to show themselves in.
+                5 => {
+                    self.set.pill = if self.set.pill == 2 { 1 } else { 2 };
+                    self.set.save();
+                }
                 _ => {}
             }
         }
@@ -2558,7 +2682,20 @@ mod dev {
     pub fn run(a: &mut App, c: &str, arg: &str) {
         let v: Vec<&str> = arg.split(' ').collect();
         match c {
+            // A song without a player: a picture for its cover, or nothing to stop it.
+            "song" => {
+                a.media = (!arg.is_empty()).then(|| media::Snap { app: "Spotify".into(), title: "Golden Hour".into(), artist: "The Examples".into(), album: String::new(), playing: true, pos: 0, dur: 200_000, at: Instant::now(), rate: 1.0, shuffle: None, repeat: None, seek: false, art: crate::img::load(arg, crate::img::Fit::Square((106.0 * a.scale) as u32)).ok().map(std::sync::Arc::new), accent: 0xffff9f0a, players: 1 });
+                if a.media.is_some() && a.mode != Mode::Open {
+                    a.show_toast(Toast::Track);
+                }
+                a.retarget();
+            }
             "dump" => {
+                // The small notch keeps no picture of itself.
+                if a.dib.is_none() && a.mode == Mode::Pill {
+                    a.full = true;
+                    a.frame();
+                }
                 if let Some(d) = &mut a.dib {
                     let mut im = Img { w: d.w, h: d.h, px: d.data().to_vec() };
                     // Over a light desk, so the shadow and edges can be judged.
@@ -2578,13 +2715,14 @@ mod dev {
                 a.poll();
             }
             "state" => {
-                let s = format!("{:?} {:?} w={:.1} h={:.1} hot={:?} shelf={} clips={} hits={:?} zones={:?}", a.mode, a.page, a.w.x, a.h.x, a.hot, a.shelf.len(), a.clips.items.len(), a.hits.iter().map(|h| h.title.clone()).collect::<Vec<_>>(), a.zones.iter().map(|z| (format!("{:?}", z.id), z.r)).collect::<Vec<_>>());
+                let s = format!("{:?} {:?} gap={:.1} w={:.1} h={:.1} hot={:?} shelf={} clips={} hits={:?} zones={:?}", a.mode, a.page, a.gap.x, a.w.x, a.h.x, a.hot, a.shelf.len(), a.clips.items.len(), a.hits.iter().map(|h| h.title.clone()).collect::<Vec<_>>(), a.zones.iter().map(|z| (format!("{:?}", z.id), z.r)).collect::<Vec<_>>());
                 let _ = std::fs::write(arg, s);
             }
             "frames" => {
                 let f = std::mem::take(&mut *FRAMES.lock().unwrap());
                 let _ = std::fs::write(arg, f.iter().map(|f| format!("{} {} {}", f.0, f.1, f.2)).collect::<Vec<_>>().join("\n"));
             }
+            "browse" => a.files.look(arg),
             "shelve" => a.shelve(arg.split('|').map(String::from).collect()),
             "drop" => super::drag_hover(arg == "1"),
             "query" => {
@@ -2734,6 +2872,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         a.show_toast(Toast::Track);
                     }
                 }
+                if !m.playing && a.mode != Mode::Open && !a.set.hud {
+                    a.audio = None;
+                }
                 if a.mode == Mode::Open {
                     a.need_lyrics();
                 }
@@ -2763,7 +2904,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_RBUTTONUP => a.tray_menu(),
             _ => {}
         },
-        WM_DISPLAYCHANGE => {
+        // Moving to a screen with another scale says the same, but by then that is known.
+        WM_DPICHANGED if (w.0 & 0xffff) as f32 / 96.0 == a.scale => {}
+        WM_DISPLAYCHANGE | WM_DPICHANGED => {
             a.close();
             if a.mode == Mode::Pill {
                 a.set_mode(Mode::Hidden);
@@ -2812,7 +2955,11 @@ pub fn run(first: Option<&str>) -> Result<()> {
             prev_page: Page::Home,
             slide: Spring::at(1.0),
             warm: false,
-            w: Spring::at(170.0),
+            w: Spring::at(100.0),
+            gap: Spring::at(0.0),
+            over: false,
+            heavy: true,
+            away: None,
             h: Spring::at(0.0),
             tab_x: Spring::at(14.0),
             pinned: false,
@@ -2893,6 +3040,7 @@ pub fn run(first: Option<&str>) -> Result<()> {
             copied: None,
             found: vec![],
             disk: Default::default(),
+            files: Default::default(),
             flash: None,
             voice: Default::default(),
             phone: Default::default(),

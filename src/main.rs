@@ -13,6 +13,7 @@ mod convert;
 mod dnd;
 mod draw;
 mod edit;
+mod files;
 mod film;
 mod find;
 mod gfx;
@@ -72,6 +73,7 @@ fn main() {
             "--weather" => net::weather(arg(1)),
             "--apple-seek" => drop(media::apple_seek(arg(1).parse().unwrap_or(0.0), arg(2).parse().unwrap_or(0.0), arg(3) == "1")),
             "--find" => find::run(arg(1), arg(2), &args[3.min(args.len())..].join(" ")),
+            "--list" => files::run(arg(1), arg(2)),
             "--hook" => agents::hook(arg(1), arg(2)),
             "--late" => agents::late(arg(1), arg(2)),
             "--agent" => agents::tell(&args[1..]),

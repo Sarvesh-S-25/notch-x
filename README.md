@@ -22,10 +22,21 @@ the [website](https://notch-x-flame.vercel.app), where you can click through its
 | ![Blocks with a status symbol for each project](site/shots/projects.webp) | ![Three photos waiting on the shelf](site/shots/shelf.webp) |
 | **Search** | **Phone** |
 | ![Search working out 18% of 2400](site/shots/search.webp) | ![A code to scan with the phone](site/shots/phone.webp) |
+| **Files** | |
+| ![Looking through a folder](site/shots/files.webp) | |
 | **AI agents** | **Tools** |
 | ![Claude Code and Codex at work](site/shots/agents.webp) | ![Screenshot, copy text, pick colour, draw, record](site/shots/tools.webp) |
 
 The names, files and messages in the pictures are examples.
+
+## The small notch
+
+![The small notch while a song plays: its cover on the left, moving bars on the right](site/shots/small.webp)
+
+While it is closed, a small black notch floats just below the top edge, like the one on an iPhone. With music it shows the
+cover and moving bars; with a timer, a recording or files from the phone, how far they are. Click it, or rest the mouse on it, and it opens.
+It hides in full screen and while you take a screenshot. To switch it off, right-click it and untick **Always show the small notch**, or
+choose **Off** or **If busy** in Settings.
 
 ## Install
 
@@ -49,6 +60,7 @@ is `Notch-Setup.exe --quiet`, with `--no-autostart`, `--no-desktop` and `--no-op
 | --- | --- |
 | Home | Now playing with cover, seek, shuffle, repeat and synced lyrics. Volume, brightness, calendar, weather |
 | Shelf | Drop files in, drag them out, convert them. Stays after a restart |
+| Files | A small file explorer. Click a folder to go in and a file to open it, drag things out, or press **+** to put them on the shelf |
 | Tools | Screenshot, full screen, copy text from the screen, pick a colour, draw, keep awake, dark mode, microphone, lock, record |
 | Clipboard | Text, links, files and pictures you copied. Pin what you need |
 | Timer | Timer, pomodoro, stopwatch |
@@ -171,7 +183,7 @@ installs at once. A copy from the zip can't replace itself, so it only says that
 The notch draws in software instead of through the GPU, because a graphics device alone costs
 30 to 60 MB. Everything heavy (screenshots, text recognition, conversion, thumbnails) runs as a
 second, short-lived `notch.exe` that ends when the job is done. So does counting the disk, searching the
-drives and listening to the microphone. Listening for phones is a process of about 2 MB, only there while that is
+drives, listing a folder and listening to the microphone. Listening for phones is a process of about 2 MB, only there while that is
 turned on. The live wallpaper is a separate process as
 well, and only exists while a wallpaper is on.
 

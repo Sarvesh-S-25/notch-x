@@ -402,6 +402,7 @@ impl Canvas {
         let al = cov8(self.alpha);
         let exact = (dw - im.w as f32).abs() < 1.0 && (dh - im.h as f32).abs() < 1.0;
         let (kx, ky) = (im.w as f32 / dw, im.h as f32 / dh);
+        let many = if kx.min(ky) >= 1.5 { (kx.max(ky).ceil() as i32).min(8) } else { 1 };
         self.rr(x, y, w, h, r, |row, a, b, py, cov| {
             let k = mul255(cov, al);
             if exact {
@@ -409,6 +410,27 @@ impl Canvas {
                 let src = &im.px[(sy * im.w) as usize..((sy + 1) * im.w) as usize];
                 for px in a..b {
                     let s = src[(px - x0.round() as i32).clamp(0, im.w - 1) as usize];
+                    let p = &mut row[px as usize];
+                    *p = over(*p, scale_px(s, k));
+                }
+                return;
+            }
+            if many > 1 {
+                // Much smaller than it is: everything under a pixel counts, or a cover turns to grain.
+                let at = |p: f32, k: f32, i: i32, most: i32| (((p + (i as f32 + 0.5) / many as f32) * k) as i32).clamp(0, most - 1);
+                for px in a..b {
+                    let mut sum = [0u32; 4];
+                    for j in 0..many {
+                        let line = at(py as f32 - y0, ky, j, im.h) * im.w;
+                        for i in 0..many {
+                            let c = im.px[(line + at(px as f32 - x0, kx, i, im.w)) as usize];
+                            for (n, s) in sum.iter_mut().enumerate() {
+                                *s += c >> (n * 8) & 255;
+                            }
+                        }
+                    }
+                    let all = (many * many) as u32;
+                    let s = sum.iter().enumerate().fold(0, |o, (n, s)| o | (s / all) << (n * 8));
                     let p = &mut row[px as usize];
                     *p = over(*p, scale_px(s, k));
                 }
@@ -453,10 +475,11 @@ impl Canvas {
 
     /// Gives everything painted so far the notch silhouette: rounds the bottom corners off,
     /// adds the two concave ears where it meets the screen edge, then slides a shadow underneath.
-    pub fn notch_shape(&mut self, x: f32, w: f32, h: f32, r: f32, ear: f32, body: Color, shadow: f32) {
+    /// `free` goes from 0, hanging from the edge, to 1, floating below it: round all over, no ears.
+    pub fn notch_shape(&mut self, x: f32, w: f32, h: f32, r: f32, ear: f32, body: Color, shadow: f32, free: f32) {
         let s = self.s;
         let (x0, x1, y1) = (x * s, (x + w) * s, h * s);
-        let (r, ear) = ((r * s).min((x1 - x0) * 0.5).min(y1), ear * s);
+        let (r, ear) = ((r * s).min((x1 - x0) * 0.5).min(y1), ear * s * (1.0 - free));
         let [cl, ct, cr, cb] = self.clip;
         let bp = premul(body, 255);
         for py in ((y1 - r).floor() as i32).max(ct)..(y1.ceil() as i32).min(cb) {
@@ -470,6 +493,23 @@ impl Canvas {
                     let cov = cov8(r + 0.5 - (dx * dx + dy * dy).sqrt());
                     if cov < 255 {
                         row[px as usize] = scale_px(row[px as usize], cov);
+                    }
+                }
+            }
+        }
+        let top = (r * free).min(y1 - r);
+        if top > 0.5 {
+            for py in ct..(top.ceil() as i32).min(cb) {
+                let dy = (top - (py as f32 + 0.5)).max(0.0);
+                let row = self.row(py);
+                for (a, b) in [(x0.floor() as i32, (x0 + top).ceil() as i32), ((x1 - top).floor() as i32, x1.ceil() as i32)] {
+                    for px in a.max(cl)..b.min(cr) {
+                        let fx = px as f32 + 0.5;
+                        let dx = (x0 + top - fx).max(fx - (x1 - top)).max(0.0);
+                        let cov = cov8(top + 0.5 - (dx * dx + dy * dy).sqrt());
+                        if cov < 255 {
+                            row[px as usize] = scale_px(row[px as usize], cov);
+                        }
                     }
                 }
             }

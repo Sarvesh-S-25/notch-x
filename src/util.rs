@@ -40,12 +40,13 @@ pub enum Say {
     Voice,
     Phone,
     Update,
+    Listed,
 }
 
 impl Say {
     pub fn from(n: usize) -> Option<Say> {
         use Say::*;
-        [Shot, Text, Colour, Converted, Failed, Progress, Thumb, Lyrics, Rates, Apps, Open, Quit, ClipImage, Toast, Weather, Wall, Agent, Found, Answer, Sizes, Binned, Voice, Phone, Update].into_iter().find(|s| *s as usize == n)
+        [Shot, Text, Colour, Converted, Failed, Progress, Thumb, Lyrics, Rates, Apps, Open, Quit, ClipImage, Toast, Weather, Wall, Agent, Found, Answer, Sizes, Binned, Voice, Phone, Update, Listed].into_iter().find(|s| *s as usize == n)
     }
 }
 
@@ -100,6 +101,11 @@ pub fn open(target: &str) {
         }
     }
     let _ = std::process::Command::new("explorer.exe").arg(target).spawn();
+}
+
+/// Opens a file by its path. In quotes, because Explorer takes a comma for the end of a name.
+pub fn open_file(path: &str) {
+    let _ = std::process::Command::new("explorer.exe").raw_arg(format!("\"{path}\"")).spawn();
 }
 
 pub fn reveal(path: &str) {

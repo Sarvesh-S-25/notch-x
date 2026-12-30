@@ -25,8 +25,8 @@ macro_rules! settings {
 settings! {
     // How long the mouse rests at the top edge before the notch comes down.
     dwell_ms: u32 = 1500,
-    // 0 never, 1 while something runs (timer, recording), 2 always
-    pill: u8 = 1,
+    // The small notch: 0 never, 1 while something runs (timer, recording), 2 always
+    pill: u8 = 2,
     peek_music: bool = true,
     hud: bool = false,
     clip_history: bool = true,

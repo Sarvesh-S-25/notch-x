@@ -51,7 +51,7 @@ fn hit(icon: char, title: impl Into<String>, sub: impl Into<String>, act: Act) -
     Hit { icon, title: title.into(), sub: sub.into(), act, pic: None, note: String::new() }
 }
 
-pub const COMMANDS: [(&str, &str, char, &str); 36] = [
+pub const COMMANDS: [(&str, &str, char, &str); 37] = [
     ("Find a document", "search files pdf word contents inside text", '\u{E721}', "docs"),
     ("Find a folder", "search directory", '\u{E8B7}', "folders"),
     ("Find a file", "search files name", '\u{E8A5}', "files"),
@@ -69,7 +69,8 @@ pub const COMMANDS: [(&str, &str, char, &str); 36] = [
     ("Dark mode", "light theme", '\u{E708}', "dark"),
     ("Mute the microphone", "mic", '\u{E720}', "mic"),
     ("Lock the PC", "lock", '\u{E72E}', "lock"),
-    ("File shelf", "files drop", '\u{E8B7}', "page shelf"),
+    ("Look through files", "explorer folders browse drives desktop downloads", '\u{EC50}', "page explorer"),
+    ("File shelf", "files drop", '\u{E7B8}', "page shelf"),
     ("Clipboard history", "paste copied", '\u{F0E3}', "page clip"),
     ("Notes", "write todo tasks", '\u{E70B}', "page notes"),
     ("Projects", "status board working on blocks ideas progress", '\u{F168}', "page projects"),
